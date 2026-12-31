@@ -100,6 +100,8 @@ dialog::backdrop { background: #0007; }
 @media (max-width: 900px) {
   .record { padding: 0 0 32px; }
   .top { padding: 12px 16px 0; }
+  .top .row { gap: 4px; }
+  .top button { padding: 0 10px; }
   .board { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .board > div { display: contents; }
   .panel { order: 1; gap: 8px; }
@@ -150,7 +152,7 @@ dialog::backdrop { background: #0007; }
 <main id="record" class="record" hidden>
   <header class="top row spread">
     <div><h1 id="record-title"></h1><p id="sync" class="note" role="status"></p></div>
-    <div class="row"><button id="leave">나가기</button><button id="finish" class="primary">확인하고 저장</button></div>
+    <div class="row"><button id="edit-game">경기 정보</button><button id="leave">나가기</button><button id="finish" class="primary">확인하고 저장</button></div>
   </header>
   <div class="board">
     <div>
@@ -240,6 +242,9 @@ const nameOf = (who) => (who === OPP ? draft.opp : who);
 const numberOf = (name) => draft.roster.find((p) => p.name === name)?.no ?? '';
 const quarterLabel = (name) => (name === 'OT' ? '연장' : `${name[0]}쿼터`);
 const round = (value) => Math.round(value * 10) / 10;
+
+// 1경기, 2경기는 저절로 붙으므로 이름 끝에 적은 것은 뗀다
+const cleanOpp = (text) => text.trim().replace(/[\s(]*\d+\s*경기\)?$/, '').trim();
 
 function clock(seconds) {
   if (seconds == null) return '';
@@ -609,6 +614,21 @@ function openVideoDialog() {
   });
 }
 
+function openGameDialog() {
+  openDialog(`<h2>경기 정보</h2>
+    <div class="fields"><label>날짜<input id="edit-date" type="date" value="${escapeHtml(draft.date)}" required></label><label>상대 팀<input id="edit-opp" maxlength="30" autocomplete="off" value="${escapeHtml(draft.opp)}" required></label></div>
+    <p class="note">팀 이름만 적기. 같은 날 여러 번 하면 1경기, 2경기는 저절로 붙음.${draft.fileId ? ' 고친 뒤 "확인하고 저장"까지 눌러야 기록지에 바뀜.' : ''}</p>
+    <p id="edit-error" class="note warn" role="status"></p>
+    <div class="row"><button class="primary">고치기</button>${CANCEL}</div>`, () => {
+    const opp = cleanOpp($('edit-opp').value);
+    if (!opp) { $('edit-error').textContent = '팀 이름을 적기.'; return; }
+    Object.assign(draft, { opp, date: $('edit-date').value });
+    keep();
+    closeDialog();
+    renderRecord();
+  });
+}
+
 function openSwapDialog() {
   const { court } = quarter();
   const bench = draft.roster.filter((p) => !court.includes(p.name));
@@ -717,6 +737,7 @@ async function save() {
   try {
     const result = await send({ method: 'POST', body: JSON.stringify(payload()) }); // 글자로 보내야 Apps Script가 받는다
     draft.fileId = result.fileId;
+    draft.no = result.no;
     isLinked = true;
     keep();
     const link = `index.html#${result.date}-${result.no}`;
@@ -855,9 +876,22 @@ function renderDrafts(remotes) {
   const drafts = Object.values(all).sort((a, b) => b.updated - a.updated);
   $('drafts-title').hidden = !drafts.length;
   $('drafts').innerHTML = drafts
-    .map((d) => `<div class="draft"><span><b>${escapeHtml(d.date)} ${escapeHtml(d.opp)}</b><br><span class="note">${d.isSaved ? '경기 파일로 저장함' : '아직 저장 안 함'}${locals[d.id] ? '' : ', 다른 기기에서 하던 것'}</span></span>
+    .map((d) => `<div class="draft"><span><b>${escapeHtml(d.date)} ${escapeHtml(d.opp)}</b><br><span class="note">${draftDetail(locals[d.id], d.isSaved)}</span></span>
       <button data-resume="${escapeHtml(d.id)}" class="primary">열기</button><button data-delete="${escapeHtml(d.id)}">삭제</button></div>`)
     .join('');
+}
+
+function draftDetail(local, isSaved) {
+  const parts = [];
+  if (local) {
+    const events = QUARTERS.flatMap((name) => local.quarters[name].events);
+    const us = events.flatMap((event) => event.acts).filter((act) => act.who !== OPP);
+    const points = us.reduce((sum, act) => sum + ({ '2M': 2, '3M': 3, FM: 1 }[act.id] || 0), 0);
+    parts.push(`${points}:${tally(events, OPP).PTS}`);
+  }
+  parts.push(isSaved ? `${local?.no ? `${local.no}경기로 ` : ''}저장함` : '아직 저장 안 함');
+  if (!local) parts.push('다른 기기에서 하던 것');
+  return parts.join(', ');
 }
 
 async function resumeDraft(id) {
@@ -905,8 +939,8 @@ function enterQuarter(name) {
 
 async function createDraft(event) {
   event.preventDefault();
-  const opp = $('new-opp').value.trim();
-  if (!opp) { $('new-opp').value = ''; $('new-opp').reportValidity(); return; } // 띄어쓰기만 넣은 경우
+  const opp = cleanOpp($('new-opp').value);
+  if (!opp) { $('new-opp').value = ''; $('new-opp').reportValidity(); return; } // 띄어쓰기나 "1경기"만 넣은 경우
   $('setup-status').className = 'note';
   $('setup-status').textContent = '선수 명단 불러오는 중';
   let roster = [];
@@ -1019,6 +1053,7 @@ $('leave').addEventListener('click', async () => {
   renderSetup();
 });
 $('finish').addEventListener('click', openFinishDialog);
+$('edit-game').addEventListener('click', openGameDialog);
 
 $('actions').innerHTML = ACTIONS.map(({ id, key, label, made }) => `<button data-action="${id}" class="${made ? 'made' : ''}">${label}<kbd>${key}</kbd></button>`).join('')
   + '<button id="swap">선수 교체</button><button id="undo" class="undo">되돌리기<kbd>Backspace</kbd></button>';
