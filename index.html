@@ -7,7 +7,10 @@
 <meta name="claude:search" content="농구팀 체인저의 경기 기록지 화면. 경기를 고르고 쿼터를 눌러 점수, MVP, 부문별 1위, 팀 비교, 선수별 기록을 본다. 둥근 카드와 넉넉한 여백에 팀 유니폼의 네이비와 주황을 입힌 농구 박스스코어다.">
 <meta property="og:title" content="체인저 기록지">
 <meta property="og:description" content="경기 점수와 선수 기록 보기">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<!-- 글씨체를 기다리느라 화면이 늦게 뜨지 않게 나중에 입힌다 -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" media="print" onload="this.media='all'">
 <style>
 /* ---------- 1. 규격 ---------- */
 :root {
@@ -242,6 +245,10 @@ const FOUL_WARNING = 4;
 const FOUL_OUT = 5;
 const PARALLEL_LOADS = 4;
 const TIMEOUT_MS = 30000;
+const SAVED_KEY = 'changer-saved-1';
+const SAVED_GAMES = 80;
+const AHEAD_GAMES = 5;
+const RECHECK_MS = 60000; // 이 시간 안에 읽은 경기는 다시 확인하지 않는다
 
 const STATS = ['MIN', 'PF', 'PTS', 'FGM', 'FGA', 'TPM', 'TPA', 'FTM', 'FTA', 'OR', 'DR', 'REB', 'AST', 'STL', 'BLK', 'TO'];
 const LABELS = {
@@ -338,13 +345,67 @@ async function request(params) {
   return data;
 }
 
-// 한 번 읽은 경기는 다시 부르지 않는다
-async function loadGame(game, useCache = false) {
+/* ---------- 저장본: 전에 본 기록을 바로 보여주고, 뒤에서 새 기록을 확인한다 ---------- */
+const saved = readSaved(); // { list, games: { 파일ID: 서버 응답 } }
+
+function readSaved() {
+  try {
+    const value = JSON.parse(localStorage.getItem(SAVED_KEY));
+    if (value?.list && value.games) return value;
+  } catch { /* 저장본이 없거나 깨졌으면 새로 받는다 */ }
+  return { list: [], games: {} };
+}
+
+function writeSaved() {
+  const recent = saved.list.slice(0, SAVED_GAMES).map((game) => game.fileId).filter((id) => saved.games[id]);
+  saved.games = Object.fromEntries(recent.map((id) => [id, saved.games[id]]));
+  try { localStorage.setItem(SAVED_KEY, JSON.stringify(saved)); } catch { /* 저장 못 해도 화면은 나온다 */ }
+}
+
+// 내용이 달라졌을 때만 true
+function applyGame(game, data) {
+  if (!data?.quarters) throw new Error('Apps Script를 새 버전으로 배포해 주세요.');
+  const { at, ...content } = data;
+  const source = JSON.stringify(content);
+  game.at = at;
+  saved.games[game.fileId] = data;
+  if (game.source === source) return false;
+  game.source = source;
+  game.boxes = makeBoxes(content);
+  return true;
+}
+
+// 이미 읽은 기록은 남겨두고 목록만 바꾼다
+function applyList(list) {
+  games = list.map((item) => Object.assign(games.find((game) => game.fileId === item.fileId) || {}, item));
+  saved.list = list;
+  for (const game of games) if (!game.boxes && saved.games[game.fileId]) applyGame(game, saved.games[game.fileId]);
+}
+
+async function loadGame(game) {
   if (game.boxes) return;
-  const data = await request({ action: 'game', id: game.fileId, ...(useCache && { cached: 1 }) });
-  if (!data.quarters) throw new Error('Apps Script를 새 버전으로 배포해 주세요.');
-  game.boxes = makeBoxes(data);
+  applyGame(game, await request({ action: 'game', id: game.fileId, cached: 1 }));
+  writeSaved();
   renderGameList();
+}
+
+// 보여준 뒤에 시트가 바뀌었는지 확인한다
+async function recheckGame(game) {
+  if (Date.now() - (game.at || 0) < RECHECK_MS) return;
+  try {
+    const isChanged = applyGame(game, await request({ action: 'game', id: game.fileId }));
+    writeSaved();
+    if (isChanged) renderChanged(game);
+  } catch { /* 확인을 못 해도 보던 기록은 그대로 둔다 */ }
+}
+
+function renderChanged(game) {
+  delete seasons[game.year];
+  renderGameList();
+  if (state.game !== game) return;
+  if (!game.boxes[state.quarter]) state.quarter = 'TOTAL';
+  renderAll();
+  if (state.scope === 'season') loadSeason(game.year);
 }
 
 /* ========== 6. 시즌 ========== */
@@ -359,7 +420,7 @@ async function loadSeason(year) {
 
   const worker = async () => {
     for (let game = waiting.shift(); game; game = waiting.shift()) {
-      try { await loadGame(game, true); } catch { failed += 1; }
+      try { await loadGame(game); } catch { failed += 1; }
       season.progress = `${list.filter((g) => g.boxes).length}/${list.length}`;
       if (!season.data) renderSeasonIfOpen(year);
     }
@@ -599,7 +660,7 @@ function seasonPlayer(name) {
 }
 
 /* ========== 8. 동작 ========== */
-async function openGame(game) {
+async function openGame(game, recheck = true) {
   const turn = ++openCount;
   Object.assign(state, { game, quarter: 'TOTAL', scope: 'game' });
   resetSeasonSort();
@@ -615,6 +676,7 @@ async function openGame(game) {
     $('content').hidden = false;
     $('content').classList.remove('is-loading');
     renderAll();
+    if (recheck) recheckGame(game);
   } catch (error) {
     if (turn !== openCount) return;
     $('content').hidden = true;
@@ -695,15 +757,42 @@ async function copyText(button, text) {
 }
 
 async function start() {
-  showStatus('경기 목록 불러오는 중');
+  if (saved.list.length) applyList(saved.list);
+  const first = gameFromHash() || games[0];
+  if (first?.boxes) openGame(first, false);
+  else showStatus('경기 불러오는 중');
   try {
-    games = (await request({ action: 'get_list' })).matchList || [];
-    if (games.length && games[0].no == null) throw new Error('Apps Script를 새 버전으로 배포해 주세요.');
-    if (!games.length) showStatus('LIST 시트에 등록된 경기가 없습니다.');
-    else await openGame(gameFromHash() || games[0]);
+    // 이 기기에서 처음 열면 서버 저장본을 먼저 받아 보여준다
+    if (!first?.boxes) await applyStart({});
+    await applyStart({ fresh: 1 });
+    loadAhead();
   } catch (error) {
-    showStatus(`목록을 불러오지 못했습니다. ${error.message}`, true);
+    if (state.game?.boxes) showStatus('최신 기록을 확인하지 못했습니다. 전에 받은 기록을 보여줍니다.', true);
+    else showStatus(`경기를 불러오지 못했습니다. ${error.message}`, true);
   }
+}
+
+// 눌러볼 만한 최근 경기를 뒤에서 미리 받아 둔다
+async function loadAhead() {
+  try { for (const game of games.slice(0, AHEAD_GAMES)) await loadGame(game); } catch { /* 누를 때 다시 받는다 */ }
+}
+
+async function applyStart(options) {
+  const turn = openCount;
+  const wasLatest = state.game === games[0];
+  const key = state.game ? gameKey(state.game) : location.hash.slice(1);
+  const data = await request({ action: 'start', key, ...options });
+  applyList(data.matchList);
+  const changed = games.filter((game) => data.games[game.fileId] && applyGame(game, data.games[game.fileId]));
+  writeSaved();
+  renderGameList();
+  if (!games.length) { $('content').hidden = true; showStatus('LIST 시트에 등록된 경기가 없습니다.'); return; }
+
+  const isRemoved = state.game && !games.includes(state.game);
+  const hasNewLatest = wasLatest && !gameFromHash() && state.game !== games[0] && turn === openCount;
+  if (!state.game || isRemoved || hasNewLatest) { await openGame(gameFromHash() || games[0], false); return; }
+  for (const game of changed) renderChanged(game);
+  renderHeader();
 }
 
 /* ========== 9. 버튼 연결 ========== */
@@ -723,7 +812,7 @@ $('copy-link').addEventListener('click', (event) => copyText(event.currentTarget
 $('copy-result').addEventListener('click', (event) => copyText(event.currentTarget, resultWithLink()));
 $('share-app').addEventListener('click', () => navigator.share({ text: resultWithLink() }).catch(() => {})); // 취소는 오류가 아니다
 $('share-close').addEventListener('click', () => $('share-dialog').close());
-$('retry').addEventListener('click', () => (state.game ? openGame(state.game) : start()));
+$('retry').addEventListener('click', () => (state.game && !state.game.boxes ? openGame(state.game) : start()));
 $('player-close').addEventListener('click', () => $('player-dialog').close());
 window.addEventListener('hashchange', () => {
   const game = gameFromHash();
