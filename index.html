@@ -1,375 +1,757 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CHANGER 기록지 - 경기 관리 시스템</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-        body { background-color: #0d1117; color: #c9d1d9; font-family: sans-serif; }
-        
-        /* 로딩 오버레이 스타일 */
-        #loading-overlay {
-            position: fixed;
-            top: 0; left: 0;
-            width: 100%; height: 100%;
-            background: rgba(13, 17, 23, 0.85);
-            display: none; /* 기본 숨김 */
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            z-index: 9999;
-            backdrop-filter: blur(5px);
-        }
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>체인저 기록지</title>
+<meta name="claude:search" content="농구팀 체인저의 경기 기록지 화면. 경기를 고르고 쿼터를 눌러 점수, MVP, 부문별 1위, 팀 비교, 선수별 기록을 본다. 둥근 카드와 넉넉한 여백에 팀 유니폼의 네이비와 주황을 입힌 농구 박스스코어다.">
+<meta property="og:title" content="체인저 기록지">
+<meta property="og:description" content="경기 점수와 선수 기록 보기">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
+<style>
+/* ---------- 1. 규격 ---------- */
+:root {
+  color-scheme: light only;
+  /* 색: 유니폼 네이비, 흰색, 주황 */
+  --navy: #061c33; --white: #fff; --orange: #e85508; --orange-on-navy: #ff7a35;
+  --page: #f2f4f5; --muted: #566473; --soft: #eaedf0; --bar: #b9c3cd; --muted-on-navy: #c5cdd4;
+  /* 글자 */
+  --text-s: 13px; --text-m: 16px; --text-l: 20px; --text-xl: 24px;
+  /* 모서리 */
+  --radius-card: 24px; --radius-box: 16px; --radius-control: 12px; --radius-bar: 4px;
+  /* 높이와 여백: 4의 배수 */
+  --control: 44px; --row: 48px; --card-pad: 32px;
+}
+@media (max-width: 860px) { :root { --card-pad: 24px; } }
+@media (max-width: 600px) { :root { --card-pad: 20px; } }
 
-        .spinner {
-            width: 60px;
-            height: 60px;
-            border: 6px solid #30363d;
-            border-top: 6px solid #58a6ff;
-            border-radius: 50%;
-            animation: spin 1s linear infinite;
-        }
+/* ---------- 2. 공통 ---------- */
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--navy); font: var(--text-m)/24px "Pretendard Variable", Pretendard, system-ui, sans-serif; font-variant-numeric: tabular-nums; overflow-x: clip; }
+h1, h2 { margin: 0; font-size: var(--text-l); line-height: 24px; font-weight: 700; letter-spacing: -.02em; }
+button, select { height: var(--control); padding: 0 16px; border: 0; border-radius: var(--radius-control); font: inherit; color: inherit; cursor: pointer; }
+button:disabled { opacity: .4; cursor: default; }
+:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+.page, .content { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; }
+.page { max-width: 1072px; margin: auto; padding: 16px 24px 48px; }
+.content.is-loading { opacity: .45; pointer-events: none; }
+.card { padding: var(--card-pad); border-radius: var(--radius-card); background: var(--white); }
+.note { margin: 0; font-size: var(--text-s); line-height: 20px; color: var(--muted); }
+.tabs { display: flex; border-radius: var(--radius-control); background: var(--soft); }
+.tabs button { flex: 1; padding: 0 4px; background: none; color: var(--muted); white-space: nowrap; }
+.tabs [aria-pressed=true] { background: var(--navy); color: var(--white); font-weight: 600; }
 
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
+/* ---------- 3. 상단 메뉴와 안내 ---------- */
+.header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.header h1 { margin-right: auto; line-height: var(--control); }
+.header select, .header button { background: var(--white); }
+.header select { flex: 0 1 256px; }
+.header .arrow { width: var(--control); padding: 0; font-size: var(--text-l); }
+.header .share { width: 64px; padding: 0; background: var(--navy); color: var(--white); font-weight: 600; }
+.status { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
+.status button { background: var(--navy); color: var(--white); font-weight: 600; }
 
-        .loading-text {
-            margin-top: 20px;
-            color: #58a6ff;
-            font-weight: 900;
-            font-size: 0.9rem;
-            letter-spacing: 3px;
-            text-transform: uppercase;
-        }
+/* ---------- 4. 점수판 ---------- */
+.score { display: grid; grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr); column-gap: 16px; justify-items: center; align-items: center; margin-bottom: 24px; text-align: center; }
+.score-name { grid-row: 1; font-size: var(--text-l); font-weight: 600; }
+.score-points { grid-row: 2; font-size: clamp(64px, 12vw, 112px); line-height: 1.15; font-weight: 700; letter-spacing: -.045em; }
+.score-points.is-behind { color: var(--muted); font-weight: 500; }
+.score .home { grid-column: 1; }
+.score .away { grid-column: 3; }
+.score-result { grid-area: 2 / 2; white-space: nowrap; }
+.score-result strong { display: block; border-radius: var(--radius-box); background: var(--navy); color: var(--white); line-height: 32px; font-weight: 700; }
+.score-result span { display: block; margin-top: 8px; font-size: var(--text-s); line-height: 20px; color: var(--muted); }
+.quarters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-radius: var(--radius-box); background: var(--soft); }
+.quarters button { height: auto; padding: 12px 0; border-radius: var(--radius-box); background: none; }
+.quarters span { display: block; font-size: var(--text-s); line-height: 20px; color: var(--muted); }
+.quarters b { display: block; font-size: var(--text-l); line-height: 28px; font-weight: 600; letter-spacing: -.02em; }
+.quarters i { font-style: normal; }
+.quarters [aria-pressed=true] { background: var(--navy); }
+.quarters [aria-pressed=true] * { color: var(--white); }
+.quarters [aria-pressed=true] b { font-weight: 700; }
 
-        /* 기존 스타일 유지 */
-        .q-btn.active { 
-            background-color: #238636 !important; 
-            color: white !important; 
-            border-color: #3fb950 !important; 
-            box-shadow: 0 0 12px rgba(63, 185, 80, 0.4);
-            font-weight: bold;
-        }
-        .table-wrapper { margin-top: 16px; background-color: #161b22; border: 1px solid #30363d; border-radius: 16px; overflow: hidden; }
-        th { background-color: #1f2937; color: #8b949e; font-size: 0.75rem; padding: 12px 4px; border-bottom: 2px solid #30363d; }
-        td { padding: 10px 6px; border-bottom: 1px solid #21262d; font-size: 0.9rem; text-align: center; }
-        .name-col { color: #58a6ff; font-weight: bold; width: 120px; min-width: 120px; }
-        .foul-danger { color: #f85149; font-weight: bold; background: rgba(248, 81, 73, 0.1); border-radius: 6px; }
-        
-        .stats-dashboard { margin-top: 12px; border-radius: 14px; padding: 15px 25px; border: 1px solid #30363d; }
-        .home-dashboard { background: linear-gradient(90deg, #161b22 0%, #0d1424 100%); border-left: 5px solid #3b82f6; }
-        .away-dashboard { background: linear-gradient(90deg, #1c1111 0%, #161b22 100%); border-left: 5px solid #ef4444; }
-        
-        .stat-grid { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1.8rem; align-items: center; }
-        .stat-box { display: flex; flex-direction: column; align-items: center; min-width: 70px; }
-        .stat-label { color: #8b949e; font-size: 12px; font-weight: bold; text-transform: uppercase; margin-bottom: 2px; }
-        .stat-value { color: white; font-weight: 900; font-size: 1.4rem; line-height: 1; }
-        .stat-pct { font-size: 11px; font-weight: bold; margin-top: 2px; }
+/* ---------- 5. 잘한 선수와 팀 비교 ----------
+   MVP(200+16) = 팀 이름 줄(24) + 비교 4줄(192). 그래서 아래 5줄이 좌우로 나란하다 */
+.summary { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
+.summary h2 { margin-bottom: 16px; }
+.mvp { display: flex; flex-direction: column; height: 200px; margin-bottom: 16px; padding: 24px; border-radius: var(--radius-box); background: var(--navy); color: var(--white); }
+.mvp-label { color: var(--orange-on-navy); font-weight: 700; }
+.mvp-name, .mvp dd { font-size: var(--text-xl); line-height: 32px; font-weight: 700; }
+.mvp-name { letter-spacing: -.02em; }
+.mvp dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: auto 0 0; }
+.mvp dl div { display: flex; flex-direction: column-reverse; }
+.mvp dt { font-size: var(--text-s); line-height: 20px; color: var(--muted-on-navy); }
+.mvp dd { margin: 0; }
+.leader { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; height: var(--row); padding-top: 8px; }
+.leader span { color: var(--muted); }
+.leader strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.leader b { font-size: var(--text-l); font-weight: 700; }
+.compare-teams { display: flex; justify-content: space-between; font-size: var(--text-s); color: var(--muted); }
+.compare-row { height: var(--row); padding-top: 8px; }
+.compare-text { display: grid; grid-template-columns: minmax(0, 1fr) 80px minmax(0, 1fr); align-items: baseline; margin-bottom: 4px; }
+.compare-text > :last-child { text-align: right; }
+.compare-text em { color: var(--muted); font-style: normal; text-align: center; white-space: nowrap; }
+.compare-text b { color: var(--muted); font-weight: 500; }
+.compare-text b.is-better { color: var(--navy); font-weight: 700; }
+.compare-text small { margin-inline: 8px; font-size: var(--text-s); color: var(--muted); }
+.compare-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.track { display: flex; height: 8px; border-radius: var(--radius-bar); background: var(--soft); }
+.compare-bars .track:first-child { justify-content: flex-end; }
+.fill { border-radius: var(--radius-bar); background: var(--bar); }
+.fill.is-better { background: var(--orange); }
 
-        .filter-select {
-            background-color: #0d1117;
-            color: #8b949e;
-            border: 1px solid #30363d;
-            padding: 6px 10px;
-            border-radius: 6px;
-            font-size: 0.8rem;
-            outline: none;
-            cursor: pointer;
-        }
-        .filter-select:focus, .filter-select:hover { border-color: #58a6ff; color: white; }
-        
-        #match-selector {
-            background-color: #161b22;
-            color: #58a6ff;
-            border: 1px solid #30363d;
-            padding: 6px 12px;
-            border-radius: 8px;
-            font-size: 0.85rem;
-            font-weight: bold;
-            outline: none;
-            cursor: pointer;
-            min-width: 220px;
-        }
-    </style>
+/* ---------- 6. 선수 표 ---------- */
+.table-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.table-tools h2 { margin-right: auto; }
+.table-tools .tabs:nth-of-type(1) { width: 184px; }
+.table-tools .tabs:nth-of-type(2) { width: 192px; }
+.table-scroll { margin-top: 8px; overflow-x: auto; }
+table { width: 100%; min-width: var(--table-width); border-collapse: collapse; table-layout: fixed; }
+th, td { height: var(--row); padding: 0 4px; text-align: right; white-space: nowrap; }
+tbody > tr > *, tfoot > tr > * { border-top: 1px solid var(--soft); }
+thead th { height: var(--control); padding: 0; font-size: var(--text-s); font-weight: 500; color: var(--muted); }
+thead button { display: flex; align-items: center; justify-content: flex-end; width: 100%; padding: 0 4px; border-radius: 0; background: none; white-space: nowrap; }
+thead [aria-sort] button { color: var(--navy); font-weight: 700; letter-spacing: -.04em; }
+td:last-child, th:last-child button { padding-right: 0; }
+.shot-column { width: 128px; }
+.is-sorted, tfoot td, tfoot th { font-weight: 700; }
+tr > .player { position: sticky; left: 0; z-index: 1; width: 112px; padding-left: 0; background: var(--white); text-align: left; }
+.player button { display: inline-grid; grid-template-columns: 32px auto; align-items: center; padding: 0; background: none; font-weight: 600; text-align: left; }
+.player button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.player button span { color: var(--muted); font-weight: 400; }
+.percent { display: inline-block; width: 40px; font-size: var(--text-s); font-weight: 400; color: var(--muted); }
+.foul { display: inline-block; margin-right: -4px; padding: 0 8px; border-radius: var(--radius-control); box-shadow: inset 0 0 0 2px var(--orange); font-weight: 700; }
+.foul.is-out { background: var(--orange); }
+tfoot .player { overflow: hidden; text-overflow: ellipsis; }
+tfoot tr + tr > * { color: var(--muted); }
+.table-note { margin-top: 16px; }
+
+/* ---------- 7. 선수 상세 창, 공유 창 ---------- */
+dialog { width: min(416px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: var(--radius-card); background: var(--white); color: inherit; }
+dialog::backdrop { background: #0007; }
+dialog .note { margin: 4px 0 12px; }
+dialog > button { width: 100%; margin-top: 8px; background: var(--soft); font-weight: 600; }
+dialog > .primary { background: var(--navy); color: var(--white); }
+.player-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) 88px; gap: 12px; align-items: center; height: 40px; }
+.player-row span:last-child { text-align: right; }
+.player-row .fill { background: var(--orange); }
+
+/* ---------- 8. 작은 화면 ---------- */
+@media (max-width: 720px) {
+  .header h1 { order: -2; flex: 1 0 calc(100% - 72px); }
+  .header .share { order: -1; }
+  .header select { flex: 1 1 calc(100% - 104px); }
+  .summary { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .page { padding-inline: 16px; }
+  .score { column-gap: 8px; }
+  .score-name, .quarters b { font-size: var(--text-m); }
+  .quarters i { display: block; line-height: 16px; }
+  .table-tools h2 { flex: 1 0 100%; }
+  .table-tools .tabs:nth-of-type(n) { width: 100%; }
+}
+</style>
 </head>
-<body class="p-4 md:p-8">
+<body>
+<div class="page">
+  <header class="header">
+    <h1>체인저 기록지</h1>
+    <button id="prev-game" class="arrow" aria-label="이전 경기" disabled>‹</button>
+    <select id="game-select" aria-label="경기 선택"></select>
+    <button id="next-game" class="arrow" aria-label="다음 경기" disabled>›</button>
+    <button id="share" class="share" disabled>공유</button>
+  </header>
 
-    <div id="loading-overlay">
-        <div class="spinner"></div>
-        <div class="loading-text">Fetching Records...</div>
+  <section id="status" class="card status" role="status" hidden>
+    <span id="status-text"></span>
+    <button id="retry" hidden>다시 시도</button>
+  </section>
+
+  <main id="content" class="content" hidden>
+    <section class="card" aria-label="점수">
+      <div class="score">
+        <div class="score-name home">체인저</div>
+        <div id="home-score" class="score-points home"></div>
+        <div class="score-result"><strong id="result"></strong><span id="result-date"></span></div>
+        <div id="away-name" class="score-name away"></div>
+        <div id="away-score" class="score-points away"></div>
+      </div>
+      <div id="score-quarters" class="quarters" role="group" aria-label="쿼터 선택"></div>
+    </section>
+
+    <div class="summary">
+      <section class="card">
+        <h2 id="leaders-title"></h2>
+        <div id="mvp" class="mvp"></div>
+        <div id="leaders"></div>
+      </section>
+      <section class="card">
+        <h2>팀 비교</h2>
+        <div class="compare-teams"><span>체인저</span><span id="compare-away"></span></div>
+        <div id="compare"></div>
+      </section>
     </div>
 
-    <div class="max-w-[1440px] mx-auto">
-        <div class="flex justify-between items-center mb-6 flex-wrap gap-4 border-b border-slate-800 pb-6">
-            <div class="flex flex-col gap-3">
-                <div class="flex items-center gap-4">
-                    <h1 class="text-3xl font-black text-white italic uppercase tracking-tighter">Changer 기록지</h1>
-                </div>
-                
-                <div class="flex flex-wrap items-center gap-2 mt-1">
-                    <select id="filter-year" class="filter-select" onchange="filterMatches()">
-                        <option value="">연도 전체</option>
-                    </select>
-                    <select id="filter-month" class="filter-select" onchange="filterMatches()">
-                        <option value="">월 전체</option>
-                        <option value="01">1월</option><option value="02">2월</option><option value="03">3월</option>
-                        <option value="04">4월</option><option value="05">5월</option><option value="06">6월</option>
-                        <option value="07">7월</option><option value="08">8월</option><option value="09">9월</option>
-                        <option value="10">10월</option><option value="11">11월</option><option value="12">12월</option>
-                    </select>
-                    <select id="filter-day" class="filter-select" onchange="filterMatches()">
-                        <option value="">요일 전체</option>
-                        <option value="월">월요일</option><option value="화">화요일</option><option value="수">수요일</option>
-                        <option value="목">목요일</option><option value="금">금요일</option><option value="토">토요일</option><option value="일">일요일</option>
-                    </select>
-                    
-                    <div class="h-6 w-[1px] bg-slate-700 mx-2"></div>
-
-                    <select id="match-selector" onchange="changeMatch(this.value)">
-                        <option value="">경기 목록 불러오는 중...</option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="flex bg-[#161b22] p-1.5 rounded-xl border border-[#30363d]">
-                <button onclick="loadData('TOTAL')" class="q-btn px-5 py-2 rounded-lg text-sm transition-all">전체</button>
-                <button onclick="loadData('1Q')" class="q-btn px-5 py-2 rounded-lg text-sm transition-all">1Q</button>
-                <button onclick="loadData('2Q')" class="q-btn px-5 py-2 rounded-lg text-sm transition-all">2Q</button>
-                <button onclick="loadData('3Q')" class="q-btn px-5 py-2 rounded-lg text-sm transition-all">3Q</button>
-                <button onclick="loadData('4Q')" class="q-btn px-5 py-2 rounded-lg text-sm transition-all">4Q</button>
-            </div>
+    <section class="card">
+      <div class="table-tools">
+        <h2 id="table-title" aria-live="polite"></h2>
+        <div id="scope-tabs" class="tabs" role="group" aria-label="범위">
+          <button data-value="game">이 경기</button><button data-value="season">시즌 평균</button>
         </div>
-
-        <div class="grid grid-cols-3 gap-4 bg-[#161b22] p-8 rounded-[32px] border border-[#30363d] items-center mb-6">
-            <div class="text-center">
-                <p class="text-blue-400 font-black text-xs mb-2 tracking-widest uppercase">HOME</p>
-                <p id="our-score" class="text-7xl font-black text-white leading-none mb-3">0</p>
-                <div class="flex justify-center items-baseline gap-2"><span class="text-slate-500 text-xl font-black italic">TF</span><span id="our-foul-val" class="text-2xl font-black text-white">0</span></div>
-            </div>
-            <div class="text-center">
-                <p id="current-q-label" class="text-yellow-500 text-4xl font-black italic mb-1 uppercase">TOTAL</p>
-                <p class="text-slate-600 text-[10px] font-bold tracking-[0.6em] ml-2">VERSUS</p>
-            </div>
-            <div class="text-center">
-                <p class="text-red-400 font-black text-xs mb-2 tracking-widest uppercase">AWAY</p>
-                <p id="locally-score" class="text-7xl font-black text-white leading-none mb-3" style="display:none;">0</p> <p id="opp-score" class="text-7xl font-black text-white leading-none mb-3">0</p>
-                <div class="flex justify-center items-baseline gap-2"><span class="text-slate-500 text-xl font-black italic">TF</span><span id="opp-foul-val" class="text-2xl font-black text-white">0</span></div>
-            </div>
+        <div id="view-tabs" class="tabs" role="group" aria-label="항목">
+          <button data-value="base">기본</button><button data-value="shot">슛</button><button data-value="all">전체</button>
         </div>
+      </div>
+      <div id="table-quarters" class="tabs" role="group" aria-label="선수 기록 쿼터"></div>
+      <div class="table-scroll">
+        <table id="stats" aria-labelledby="table-title">
+          <thead id="stats-head"></thead>
+          <tbody id="stats-body"></tbody>
+          <tfoot id="stats-foot"></tfoot>
+        </table>
+      </div>
+      <p id="table-note" class="note table-note" hidden></p>
+    </section>
+  </main>
+</div>
 
-        <div class="stats-dashboard home-dashboard mb-4">
-            <div class="flex flex-col md:flex-row justify-between items-center gap-4">
-                <span class="text-blue-500 font-black text-xl italic uppercase">HOME SUMMARY</span>
-                <div class="stat-grid">
-                    <div class="stat-box"><p class="stat-label">2P</p><p id="home-f-2p" class="stat-value">0/0</p><p id="home-f-2p-pct" class="stat-pct text-blue-400">0%</p></div>
-                    <div class="stat-box"><p class="stat-label">3P</p><p id="home-f-3p" class="stat-value">0/0</p><p id="home-f-3p-pct" class="stat-pct text-blue-400">0%</p></div>
-                    <div class="stat-box"><p class="stat-label">FT</p><p id="home-f-ft" class="stat-value">0/0</p><p id="home-f-ft-pct" class="stat-pct text-blue-400">0%</p></div>
-                    <!-- REB가 OR/DR로 변경되었습니다 -->
-                    <div class="stat-box"><p class="stat-label">OR/DR</p><p id="home-f-reb" class="stat-value">0/0</p></div>
-                    <div class="stat-box"><p class="stat-label">AST</p><p id="home-f-ast" class="stat-value">0</p></div>
-                    <div class="stat-box"><p class="stat-label">STL</p><p id="home-f-stl" class="stat-value">0</p></div>
-                    <div class="stat-box"><p class="stat-label">BLK</p><p id="home-f-blk" class="stat-value">0</p></div>
-                    <div class="stat-box"><p class="stat-label">TO</p><p id="home-f-to" class="stat-value text-red-500">0</p></div>
-                </div>
-            </div>
-        </div>
+<dialog id="player-dialog" aria-labelledby="player-name">
+  <h2 id="player-name"></h2>
+  <p id="player-summary" class="note"></p>
+  <div id="player-rows"></div>
+  <button id="player-close">닫기</button>
+</dialog>
 
-        <div class="table-wrapper overflow-x-auto mb-6">
-            <table class="w-full border-collapse min-w-[1200px]">
-                <thead>
-                    <tr>
-                        <th>No</th><th class="name-col">NAME</th><th class="text-orange-400">PF</th><th>MIN</th><th class="text-white">PTS</th>
-                        <th>2P M/A</th><th>2P%</th><th>3P M/A</th><th>3P%</th><th>FT M/A</th><th>FT%</th>
-                        <th>OR</th><th>DR</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th><th>TO</th>
-                        <th class="text-yellow-400 border-l border-slate-700">PER</th><th>GRADE</th>
-                    </tr>
-                </thead>
-                <tbody id="stats-body"></tbody>
-            </table>
-        </div>
+<dialog id="share-dialog" aria-labelledby="share-title">
+  <h2 id="share-title">경기 공유</h2>
+  <p id="share-summary" class="note"></p>
+  <button id="copy-link" class="primary">링크 복사</button>
+  <button id="copy-result">결과 글 복사</button>
+  <button id="share-app">다른 앱으로 보내기</button>
+  <button id="share-close">닫기</button>
+</dialog>
 
-        <div id="opp-stats-footer" class="stats-dashboard away-dashboard">
-            <div class="flex flex-col md:flex-row justify-between items-center gap-4">
-                <span class="text-red-500 font-black text-xl italic uppercase">AWAY SUMMARY</span>
-                <div class="stat-grid">
-                    <div class="stat-box"><p class="stat-label">2P</p><p id="opp-f-2p" class="stat-value">0/0</p><p id="opp-f-2p-pct" class="stat-pct text-red-400">0%</p></div>
-                    <div class="stat-box"><p class="stat-label">3P</p><p id="opp-f-3p" class="stat-value">0/0</p><p id="opp-f-3p-pct" class="stat-pct text-red-400">0%</p></div>
-                    <div class="stat-box"><p class="stat-label">FT</p><p id="opp-f-ft" class="stat-value">0/0</p><p id="opp-f-ft-pct" class="stat-pct text-red-400">0%</p></div>
-                    <!-- REB가 OR/DR로 변경되었습니다 -->
-                    <div class="stat-box"><p class="stat-label">OR/DR</p><p id="opp-f-reb" class="stat-value">0/0</p></div>
-                    <div class="stat-box"><p class="stat-label">AST</p><p id="opp-f-ast" class="stat-value">0</p></div>
-                    <div class="stat-box"><p class="stat-label">STL</p><p id="opp-f-stl" class="stat-value">0</p></div>
-                    <div class="stat-box"><p class="stat-label">BLK</p><p id="opp-f-blk" class="stat-value">0</p></div>
-                    <div class="stat-box"><p class="stat-label">TO</p><p id="opp-f-to" class="stat-value text-red-800">0</p></div>
-                </div>
-            </div>
-        </div>
+<script type="module">
+/* ========== 1. 설정 ========== */
+// Apps Script 배포 주소가 바뀌면 여기만 고친다
+const API_URL = 'https://script.google.com/macros/s/AKfycbxVBBubwPGF3POxiou4eJuxGRJ2nxyimDNOAlYFVfNCBvLWzGQ6h-wo-lTn6cWFlVw-BQ/exec';
+const TEAM = '체인저';
+const FOUL_WARNING = 4;
+const FOUL_OUT = 5;
+const PARALLEL_LOADS = 4;
+const TIMEOUT_MS = 30000;
+
+const STATS = ['MIN', 'PF', 'PTS', 'FGM', 'FGA', 'TPM', 'TPA', 'FTM', 'FTA', 'OR', 'DR', 'REB', 'AST', 'STL', 'BLK', 'TO'];
+const LABELS = {
+  GP: '경기', MIN: '시간', PTS: '득점', REB: '리바운드', AST: '어시스트', STL: '스틸', BLK: '블록', TO: '턴오버',
+  PF: '파울', PER: 'PER', FG: '2점', TP: '3점', FT: '자유투', OR: '공격 리바', DR: '수비 리바',
+};
+const SHORT_LABELS = { ...LABELS, REB: '리바', AST: '어시', OR: '공리', DR: '수리' };
+const VIEWS = {
+  base: ['PTS', 'REB', 'AST', 'STL', 'BLK', 'TO', 'PF', 'MIN', 'PER'],
+  shot: ['PTS', 'FG', 'TP', 'FT'],
+  all: ['PTS', 'FG', 'TP', 'FT', 'OR', 'DR', 'REB', 'AST', 'STL', 'BLK', 'TO', 'PF', 'MIN', 'PER'],
+};
+const COLUMN_WIDTH = { player: 112, shot: 128, number: 56 };
+
+/* ========== 2. 상태 ========== */
+const state = { game: null, quarter: 'TOTAL', scope: 'game', view: 'base', sortKey: 'PTS', sortDir: -1 };
+const seasons = {}; // 연도별 { data, loading }
+let games = [];
+let openCount = 0; // 늦게 온 옛 응답을 버리기 위한 번호
+
+/* ========== 3. 도구 ========== */
+const $ = (id) => document.getElementById(id);
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const isShot = (key) => key === 'FG' || key === 'TP' || key === 'FT';
+const made = (row, shot) => row[`${shot}M`];
+const tried = (row, shot) => row[`${shot}A`];
+const percent = (row, shot) => (tried(row, shot) ? `${Math.round((made(row, shot) / tried(row, shot)) * 100)}%` : '–');
+const gameKey = (game) => `${game.date}-${game.no}`;
+const gameDay = (game) => `${Number(game.month)}월 ${Number(game.date.slice(8))}일 (${game.day})`;
+const margin = (box) => box.us.PTS - box.opp.PTS;
+const currentBox = () => state.game.boxes[state.quarter];
+const quarterNames = (game) => Object.keys(game.boxes).filter((name) => name !== 'TOTAL');
+
+function quarterLabel(name) {
+  if (name === 'TOTAL') return '전체';
+  return /^\dQ$/.test(name) ? `${name[0]}쿼터` : `연장${name.slice(2)}`;
+}
+
+/* ========== 4. 기록 계산 ========== */
+function sumStats(rows) {
+  const total = Object.fromEntries(STATS.map((key) => [key, 0]));
+  for (const row of rows) for (const key of STATS) total[key] += Number(row[key]) || 0;
+  return total;
+}
+
+// 시트 S열 PER과 같은 계산식
+function withPer(row) {
+  const good = row.PTS + row.REB + row.AST + row.STL + row.BLK;
+  const missed = row.FGA - row.FGM + (row.TPA - row.TPM) + (row.FTA - row.FTM);
+  return { ...row, PER: good - missed - row.TO };
+}
+
+// 이름이 같은 줄을 한 선수로 합친다
+function mergePlayers(rows) {
+  return [...groupByName(rows)].map(([name, list]) => {
+    const numbered = list.find((row) => row.No !== '');
+    return withPer({ Name: name, No: numbered ? numbered.No : '', ...sumStats(list) });
+  });
+}
+
+function groupByName(rows) {
+  const groups = new Map();
+  for (const row of rows) groups.set(row.Name, [...(groups.get(row.Name) || []), row]);
+  return groups;
+}
+
+function makeBox(playerRows, opp) {
+  const players = mergePlayers(playerRows);
+  return { players, us: withPer(sumStats(players)), opp: withPer(opp) };
+}
+
+// 쿼터를 더해 전체를 만든다. 쿼터가 없는 옛 경기는 TOTAL 탭을 그대로 쓴다
+function makeBoxes({ quarters, total }) {
+  const list = Object.entries(quarters);
+  const all = total
+    ? makeBox(total.stats, total.opp)
+    : makeBox(list.flatMap(([, q]) => q.stats), sumStats(list.map(([, q]) => q.opp)));
+  return { TOTAL: all, ...Object.fromEntries(list.map(([name, q]) => [name, makeBox(q.stats, q.opp)])) };
+}
+
+const bestBy = (players, key) => [...players].sort((a, b) => b[key] - a[key] || b.PER - a.PER || b.PTS - a.PTS);
+
+/* ========== 5. 서버 ========== */
+async function request(params) {
+  let response;
+  try {
+    response = await fetch(`${API_URL}?${new URLSearchParams(params)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (error) {
+    throw new Error(error.name === 'TimeoutError' ? '서버 응답이 너무 늦습니다.' : '서버에 연결할 수 없습니다. 인터넷 연결이나 Apps Script 배포 권한을 확인해 주세요.');
+  }
+  if (!response.ok) throw new Error(`서버 오류 (${response.status})`);
+  const data = await response.json();
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+
+// 한 번 읽은 경기는 다시 부르지 않는다
+async function loadGame(game, useCache = false) {
+  if (game.boxes) return;
+  const data = await request({ action: 'game', id: game.fileId, ...(useCache && { cached: 1 }) });
+  if (!data.quarters) throw new Error('Apps Script를 새 버전으로 배포해 주세요.');
+  game.boxes = makeBoxes(data);
+  renderGameList();
+}
+
+/* ========== 6. 시즌 ========== */
+// 같은 해 경기를 나눠 읽는다. 실패한 경기는 다음에 다시 시도한다
+async function loadSeason(year) {
+  const season = (seasons[year] ??= {});
+  if (season.loading || (season.data && !season.data.failed)) return;
+  season.loading = true;
+  const list = games.filter((game) => game.year === year);
+  const waiting = list.filter((game) => !game.boxes);
+  let failed = 0;
+
+  const worker = async () => {
+    for (let game = waiting.shift(); game; game = waiting.shift()) {
+      try { await loadGame(game, true); } catch { failed += 1; }
+      season.progress = `${list.filter((g) => g.boxes).length}/${list.length}`;
+      if (!season.data) renderSeasonIfOpen(year);
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL_LOADS }, worker));
+
+  season.data = makeSeason(list.filter((game) => game.boxes?.TOTAL.players.length), failed);
+  season.loading = false;
+  renderSeasonIfOpen(year);
+}
+
+function makeSeason(played, failed) {
+  const rows = played.flatMap((game) => game.boxes.TOTAL.players);
+  const players = mergePlayers(rows).map((player) => ({ ...player, GP: rows.filter((row) => row.Name === player.Name).length }));
+  const team = { ...withPer(sumStats(rows)), GP: played.length };
+  return { players, team, failed };
+}
+
+function renderSeasonIfOpen(year) {
+  if (state.scope === 'season' && state.game.year === year) renderTable();
+}
+
+/* ========== 7. 화면 그리기 ========== */
+function showStatus(text, canRetry = false) {
+  $('status').hidden = !text;
+  $('status-text').textContent = text;
+  $('retry').hidden = !canRetry;
+}
+
+function renderGameList() {
+  const months = {};
+  for (const game of games) (months[game.date.slice(0, 7)] ??= []).push(game);
+  const option = (game) => {
+    const order = game.sameDay > 1 ? ` ${game.no}경기` : '';
+    const result = game.boxes ? ` ${resultWord(margin(game.boxes.TOTAL))}` : '';
+    return `<option value="${gameKey(game)}">${escapeHtml(gameDay(game) + order)} ${escapeHtml(game.oppName)}${result}</option>`;
+  };
+  $('game-select').innerHTML = Object.entries(months)
+    .map(([month, list]) => `<optgroup label="${month.replace('-', '년 ')}월">${list.map(option).join('')}</optgroup>`)
+    .join('');
+  if (state.game) $('game-select').value = gameKey(state.game);
+}
+
+const resultWord = (diff) => (diff > 0 ? '승' : diff < 0 ? '패' : '무');
+
+function renderHeader() {
+  const index = games.indexOf(state.game);
+  $('prev-game').disabled = index >= games.length - 1;
+  $('next-game').disabled = index <= 0;
+  $('share').disabled = !state.game.boxes;
+}
+
+function renderAll() {
+  renderHeader();
+  renderScore();
+  renderLeaders();
+  renderCompare();
+  renderTable();
+}
+
+function renderScore() {
+  const { game, quarter } = state;
+  const box = currentBox();
+  const diff = margin(box);
+  const isTotal = quarter === 'TOTAL';
+  $('home-score').textContent = box.us.PTS;
+  $('away-score').textContent = box.opp.PTS;
+  $('home-score').classList.toggle('is-behind', diff < 0);
+  $('away-score').classList.toggle('is-behind', diff > 0);
+  $('away-name').textContent = game.oppName;
+  $('result-date').textContent = isTotal ? gameDay(game) : quarterLabel(quarter);
+  if (isTotal) $('result').textContent = diff ? `${Math.abs(diff)}점 ${resultWord(diff)}` : '무승부';
+  else $('result').textContent = diff ? `${diff > 0 ? '+' : '−'}${Math.abs(diff)}` : '동점';
+
+  $('score-quarters').innerHTML = Object.entries(game.boxes)
+    .map(([name, { us, opp }]) => `
+      <button data-quarter="${name}" aria-pressed="${name === quarter}">
+        <span>${quarterLabel(name)}</span><b>${us.PTS}:${opp.PTS}</b><span><i>파울</i> <i>${us.PF}:${opp.PF}</i></span>
+      </button>`)
+    .join('');
+}
+
+function renderLeaders() {
+  const { players } = currentBox();
+  const mvp = bestBy(players, 'PER')[0];
+  $('leaders-title').textContent = state.quarter === 'TOTAL' ? '잘한 선수' : `${quarterLabel(state.quarter)} 잘한 선수`;
+  $('mvp').innerHTML = mvp
+    ? `<span class="mvp-label">MVP</span><strong class="mvp-name">${escapeHtml(mvp.Name)}</strong>
+       <dl>${['PTS', 'REB', 'AST'].map((key) => `<div><dt>${LABELS[key]}</dt><dd>${mvp[key]}</dd></div>`).join('')}</dl>`
+    : '<strong class="mvp-name">기록 없음</strong>';
+  $('leaders').innerHTML = ['PTS', 'REB', 'AST', 'STL', 'BLK']
+    .map((key) => {
+      const best = bestBy(players, key)[0];
+      const value = best ? best[key] : 0;
+      const tied = players.filter((player) => player[key] === value).length - 1;
+      const name = value ? escapeHtml(best.Name) + (tied ? ` 외 ${tied}명` : '') : '없음';
+      return `<div class="leader"><span>${LABELS[key]}</span><strong>${name}</strong><b>${value}</b></div>`;
+    })
+    .join('');
+}
+
+function renderCompare() {
+  const { us, opp } = currentBox();
+  $('compare-away').textContent = state.game.oppName;
+  const shotRow = (key) => {
+    const side = (row) => ({ size: tried(row, key) ? made(row, key) / tried(row, key) : 0, text: percent(row, key), detail: `${made(row, key)}/${tried(row, key)}` });
+    return compareRow(LABELS[key], side(us), side(opp));
+  };
+  const countRow = (key) => {
+    const max = Math.max(us[key], opp[key], 1);
+    const side = (row) => ({ size: row[key] / max, text: row[key], detail: '' });
+    return compareRow(LABELS[key], side(us), side(opp), key === 'TO');
+  };
+  $('compare').innerHTML = [...['FG', 'TP', 'FT'].map(shotRow), ...['OR', 'DR', 'AST', 'STL', 'BLK', 'TO'].map(countRow)].join('');
+}
+
+function compareRow(label, us, opp, lowerIsBetter = false) {
+  const lead = lowerIsBetter ? opp.size - us.size : us.size - opp.size;
+  const usClass = lead > 0 ? 'is-better' : '';
+  const oppClass = lead < 0 ? 'is-better' : '';
+  const bar = (side, className) => `<div class="track"><i class="fill ${className}" style="width:${side.size * 100}%"></i></div>`;
+  return `<div class="compare-row">
+    <div class="compare-text">
+      <span><b class="${usClass}">${us.text}</b><small>${us.detail}</small></span><em>${label}</em><span><small>${opp.detail}</small><b class="${oppClass}">${opp.text}</b></span>
     </div>
+    <div class="compare-bars" aria-hidden="true">${bar(us, usClass)}${bar(opp, oppClass)}</div>
+  </div>`;
+}
 
-    <script>
-        // 만약 새 배포 주소가 변경되었다면 이 부분을 수정해주세요.
-        const BASE_API_URL = "https://script.google.com/macros/s/AKfycbxVBBubwPGF3POxiou4eJuxGRJ2nxyimDNOAlYFVfNCBvLWzGQ6h-wo-lTn6cWFlVw-BQ/exec";
-        let currentFileId = ""; 
-        let allMatches = [];
+/* ---------- 선수 표 ---------- */
+function renderTable() {
+  const isSeason = state.scope === 'season';
+  const season = seasons[state.game.year];
+  renderTableTabs(isSeason);
+  if (isSeason && !season?.data) {
+    $('table-title').textContent = `${state.game.year}년 기록 모으는 중${season?.progress ? ` (${season.progress})` : ''}`;
+    for (const id of ['stats-head', 'stats-body', 'stats-foot']) $(id).innerHTML = '';
+    $('table-note').hidden = true;
+    return;
+  }
 
-        const calcPct = (m, a) => {
-            const made = parseFloat(m) || 0;
-            const attempt = parseFloat(a) || 0;
-            return (attempt > 0) ? Math.round((made / attempt) * 100) : 0;
-        };
+  const players = isSeason ? season.data.players : currentBox().players;
+  const team = isSeason ? season.data.team : currentBox().us;
+  const columns = [...(isSeason ? ['GP'] : []), ...VIEWS[state.view]];
+  const sorted = [...players].sort((a, b) => (sortValue(a) - sortValue(b)) * state.sortDir || b.PTS - a.PTS);
+  const cells = (row, isTeam) => columns.map((key) => `<td class="${key === state.sortKey ? 'is-sorted' : ''}">${cellText(row, key, isTeam)}</td>`).join('');
+  const footRow = (label, row) => `<tr><th class="player" scope="row">${escapeHtml(label)}</th>${cells(row, true)}</tr>`;
 
-        const showLoading = (show) => {
-            document.getElementById('loading-overlay').style.display = show ? 'flex' : 'none';
-        };
+  $('table-title').textContent = isSeason ? `${state.game.year}년 평균 (${team.GP}경기)` : `${quarterLabel(state.quarter)} 선수 기록`;
+  $('stats').style.setProperty('--table-width', `${columns.reduce((sum, key) => sum + COLUMN_WIDTH[isShot(key) ? 'shot' : 'number'], COLUMN_WIDTH.player)}px`);
+  $('stats-head').innerHTML = `<tr><th class="player" scope="col">선수</th>${columns.map(headCell).join('')}</tr>`;
+  $('stats-body').innerHTML = sorted
+    .map((row) => `<tr><th class="player" scope="row"><button data-player="${escapeHtml(row.Name)}"><span>${escapeHtml(row.No)}</span>${escapeHtml(row.Name)}</button></th>${cells(row, false)}</tr>`)
+    .join('');
+  $('stats-foot').innerHTML = footRow(TEAM, team) + (isSeason ? '' : footRow(state.game.oppName, currentBox().opp));
+  $('table-note').hidden = !isSeason;
+  if (isSeason) {
+    const { failed } = season.data;
+    $('table-note').textContent = `득점·리바운드 등은 뛴 경기당 평균, 슛은 합계.${failed ? ` ${failed}경기는 불러오지 못해 빠짐.` : ''}`;
+  }
+}
 
-        async function loadMatchList() {
-            showLoading(true);
-            try {
-                const response = await fetch(`${BASE_API_URL}?action=get_list`);
-                const data = await response.json();
-                allMatches = data.matchList || [];
-                
-                const yearSelect = document.getElementById('filter-year');
-                const years = [...new Set(allMatches.map(m => m.year))].sort((a,b) => b-a);
-                years.forEach(y => {
-                    const opt = document.createElement('option');
-                    opt.value = y; opt.innerText = y + "년";
-                    yearSelect.appendChild(opt);
-                });
+function renderTableTabs(isSeason) {
+  for (const button of $('scope-tabs').children) button.setAttribute('aria-pressed', button.dataset.value === state.scope);
+  for (const button of $('view-tabs').children) button.setAttribute('aria-pressed', button.dataset.value === state.view);
+  $('table-quarters').hidden = isSeason || !quarterNames(state.game).length;
+  $('table-quarters').innerHTML = Object.keys(state.game.boxes)
+    .map((name) => `<button data-quarter="${name}" aria-pressed="${name === state.quarter}">${quarterLabel(name)}</button>`)
+    .join('');
+}
 
-                filterMatches(); 
-            } catch (err) { 
-                console.error(err); 
-            } finally {
-                showLoading(false);
-            }
-        }
+function headCell(key) {
+  const isSorted = key === state.sortKey;
+  const ariaSort = isSorted ? `aria-sort="${state.sortDir < 0 ? 'descending' : 'ascending'}"` : '';
+  const width = state.view === 'all' && isShot(key) ? 'class="shot-column"' : '';
+  const suffix = state.scope === 'season' && isShot(key) ? ' 합계' : '';
+  const arrow = isSorted ? (state.sortDir < 0 ? '↓' : '↑') : '';
+  return `<th scope="col" ${width} ${ariaSort}><button data-sort="${key}">${SHORT_LABELS[key]}${suffix}${arrow}</button></th>`;
+}
 
-        function filterMatches() {
-            const y = document.getElementById('filter-year').value;
-            const m = document.getElementById('filter-month').value;
-            const d = document.getElementById('filter-day').value;
-            
-            const filtered = allMatches.filter(match => {
-                return (!y || match.year === y) && 
-                       (!m || match.month === m) && 
-                       (!d || match.day === d);
-            });
+// 시즌은 뛴 경기 수로 나눈 평균, 한 경기는 그대로
+const perGame = (row, key) => (state.scope === 'season' && key !== 'GP' ? row[key] / (row.GP || 1) : row[key]);
 
-            const selector = document.getElementById('match-selector');
-            selector.innerHTML = filtered.length > 0 ? '' : '<option value="">결과 없음</option>';
-            
-            filtered.forEach(match => {
-                const opt = document.createElement('option');
-                opt.value = match.fileId;
-                opt.innerText = `${match.date}(${match.day}) vs ${match.oppName}`;
-                selector.appendChild(opt);
-            });
+function sortValue(row) {
+  const key = state.sortKey;
+  if (!isShot(key)) return perGame(row, key);
+  return tried(row, key) ? made(row, key) / tried(row, key) : -1;
+}
 
-            if (filtered.length > 0) {
-                currentFileId = filtered[0].fileId;
-                selector.value = currentFileId;
-                loadData('TOTAL');
-            } else {
-                currentFileId = "";
-            }
-        }
+function cellText(row, key, isTeam) {
+  if (key === 'MIN' && isTeam) return '–'; // 팀은 출전 시간이 뜻이 없다
+  if (isShot(key)) return `${made(row, key)}/${tried(row, key)}<span class="percent">${percent(row, key)}</span>`;
+  if (state.scope === 'season') return key === 'GP' ? row.GP : perGame(row, key).toFixed(1);
+  if (key === 'PF' && !isTeam && state.quarter === 'TOTAL') return foulText(row.PF);
+  return Math.round(row[key] * 10) / 10;
+}
 
-        function changeMatch(fileId) {
-            if (!fileId) return;
-            currentFileId = fileId;
-            loadData('TOTAL');
-        }
+function foulText(count) {
+  if (count >= FOUL_OUT) return `<span class="foul is-out" title="파울 ${count}개">퇴장</span>`;
+  if (count >= FOUL_WARNING) return `<span class="foul" title="파울 경고">${count}</span>`;
+  return count;
+}
 
-        async function loadData(q) {
-            if (!currentFileId) return;
-            showLoading(true);
+/* ---------- 선수 상세 창 ---------- */
+function openPlayer(name) {
+  const { number, summary, rows } = state.scope === 'season' ? seasonPlayer(name) : gamePlayer(name);
+  const max = Math.max(...rows.map((row) => row.points), 1);
+  $('player-name').textContent = number === '' ? name : `${name} ${number}번`;
+  $('player-summary').textContent = summary;
+  $('player-rows').innerHTML = rows
+    .map((row) => `<div class="player-row"><span>${row.label}</span><div class="track"><i class="fill" style="width:${(row.points / max) * 100}%"></i></div><span>${row.text}</span></div>`)
+    .join('');
+  $('player-dialog').showModal();
+}
 
-            document.querySelectorAll('.q-btn').forEach(btn => {
-                const btnText = btn.innerText === '전체' ? 'TOTAL' : btn.innerText;
-                btn.classList.toggle('active', btnText === q);
-            });
-            document.getElementById('current-q-label').innerText = q;
+const findPlayer = (box, name) => box.players.find((player) => player.Name === name);
 
-            try {
-                const response = await fetch(`${BASE_API_URL}?id=${currentFileId}&q=${q}`);
-                const data = await response.json();
-                
-                if (data.teamTotal) {
-                    const t = data.teamTotal;
-                    document.getElementById('our-score').innerText = t.PTS || 0;
-                    document.getElementById('home-f-2p').innerText = `${t.FGM || 0}/${t.FGA || 0}`;
-                    document.getElementById('home-f-2p-pct').innerText = `${t.FG2_PCT || 0}%`;
-                    document.getElementById('home-f-3p').innerText = `${t.TPM || 0}/${t.TPA || 0}`;
-                    document.getElementById('home-f-3p-pct').innerText = `${t.TP_PCT || 0}%`;
-                    document.getElementById('home-f-ft').innerText = `${t.FTM || 0}/${t.FTA || 0}`;
-                    document.getElementById('home-f-ft-pct').innerText = `${t.FT_PCT || 0}%`;
-                    
-                    // [수정됨] 홈팀 리바운드 수치를 OR/DR 포맷으로 변경
-                    document.getElementById('home-f-reb').innerText = `${t.OR || 0}/${t.DR || 0}`;
-                    
-                    document.getElementById('home-f-ast').innerText = t.AST || 0;
-                    document.getElementById('home-f-stl').innerText = t.STL || 0;
-                    document.getElementById('home-f-blk').innerText = t.BLK || 0;
-                    document.getElementById('home-f-to').innerText = t.TO || 0;
-                }
+function gamePlayer(name) {
+  const { game } = state;
+  const total = findPlayer(game.boxes.TOTAL, name);
+  const rows = quarterNames(game).map((quarter) => {
+    const player = findPlayer(game.boxes[quarter], name);
+    return { label: quarter, points: player ? player.PTS : 0, text: player ? `${player.PTS}점, 파울 ${player.PF}` : '쉼' };
+  });
+  return { number: total.No, summary: `${gameDay(game)} ${game.oppName}전. ${total.PTS}점 ${total.REB}리바운드 ${total.AST}어시스트`, rows };
+}
 
-                if (data.opp) {
-                    const o = data.opp;
-                    document.getElementById('opp-score').innerText = o.PTS || 0;
-                    document.getElementById('opp-foul-val').innerText = o.PF || 0;
-                    document.getElementById('opp-f-2p').innerText = `${o.FGM || 0}/${o.FGA || 0}`;
-                    document.getElementById('opp-f-2p-pct').innerText = `${o.FG2_PCT || 0}%`;
-                    document.getElementById('opp-f-3p').innerText = `${o.TPM || 0}/${o.TPA || 0}`;
-                    document.getElementById('opp-f-3p-pct').innerText = `${o.TP_PCT || 0}%`;
-                    document.getElementById('opp-f-ft').innerText = `${o.FTM || 0}/${o.FTA || 0}`;
-                    document.getElementById('opp-f-ft-pct').innerText = `${o.FT_PCT || 0}%`;
-                    
-                    // [수정됨] 어웨이팀 리바운드 수치를 OR/DR 포맷으로 변경
-                    document.getElementById('opp-f-reb').innerText = `${o.OR || 0}/${o.DR || 0}`;
-                    
-                    document.getElementById('opp-f-ast').innerText = o.AST || 0;
-                    document.getElementById('opp-f-stl').innerText = o.STL || 0;
-                    document.getElementById('opp-f-blk').innerText = o.BLK || 0;
-                    document.getElementById('opp-f-to').innerText = o.TO || 0;
-                }
+function seasonPlayer(name) {
+  const recent = games
+    .filter((game) => game.year === state.game.year && game.boxes && findPlayer(game.boxes.TOTAL, name))
+    .slice(0, 10);
+  const rows = recent.map((game) => {
+    const { PTS } = findPlayer(game.boxes.TOTAL, name);
+    return { label: `${Number(game.month)}/${Number(game.date.slice(8))}`, points: PTS, text: `${PTS}점` };
+  });
+  return { number: findPlayer(seasons[state.game.year].data, name).No, summary: `최근 ${recent.length}경기 득점`, rows };
+}
 
-                const teamStats = data.stats || [];
-                document.getElementById('our-foul-val').innerText = teamStats.reduce((acc, p) => acc + (parseFloat(p.PF) || 0), 0);
+/* ========== 8. 동작 ========== */
+async function openGame(game) {
+  const turn = ++openCount;
+  Object.assign(state, { game, quarter: 'TOTAL', scope: 'game' });
+  resetSeasonSort();
+  $('content').style.minHeight = '';
+  $('content').classList.add('is-loading');
+  renderGameList();
+  renderHeader();
+  showStatus(game.boxes ? '' : '경기 불러오는 중');
+  try {
+    await loadGame(game);
+    if (turn !== openCount) return;
+    showStatus('');
+    $('content').hidden = false;
+    $('content').classList.remove('is-loading');
+    renderAll();
+  } catch (error) {
+    if (turn !== openCount) return;
+    $('content').hidden = true;
+    showStatus(`경기를 불러오지 못했습니다. ${error.message}`, true);
+  }
+}
 
-                const tbody = document.getElementById('stats-body');
-                tbody.innerHTML = teamStats.map(p => {
-                    const per = parseFloat(p.PER || 0);
-                    let grade = "", gradeClass = "";
-                    if (per >= 30) { grade = "MVP"; gradeClass = "text-yellow-400 font-black ring-1 ring-yellow-400/50 px-1 rounded"; }
-                    else if (per >= 20) { grade = "EXCELLENT"; gradeClass = "text-green-400 font-bold"; }
-                    else if (per >= 10) { grade = "GREAT"; gradeClass = "text-blue-400 font-bold"; }
-                    else if (per >= 5) { grade = "GOOD"; gradeClass = "text-slate-300"; }
-                    else { grade = "BAD"; gradeClass = "text-red-500/70"; }
+function goToGame(game) {
+  history.replaceState(null, '', `#${gameKey(game)}`);
+  openGame(game);
+}
 
-                    return `
-                        <tr>
-                            <td>${p.No}</td><td class="name-col">${p.Name}</td>
-                            <td class="${p.PF >= 4 ? 'foul-danger' : ''}">${p.PF}</td><td>${p.MIN}</td>
-                            <td class="text-white font-bold">${p.PTS}</td>
-                            <td>${p.FGM || 0}/${p.FGA || 0}</td><td>${calcPct(p.FGM, p.FGA)}%</td>
-                            <td>${p.TPM || 0}/${p.TPA || 0}</td><td>${calcPct(p.TPM, p.TPA)}%</td>
-                            <td>${p.FTM || 0}/${p.FTA || 0}</td><td>${calcPct(p.FTM, p.FTA)}%</td>
-                            <td>${p.OR}</td><td>${p.DR}</td><td class="text-white font-bold">${p.REB}</td>
-                            <td>${p.AST}</td><td>${p.STL}</td><td>${p.BLK}</td><td>${p.TO}</td>
-                            <td class="text-yellow-500 font-black">${per.toFixed(1)}</td>
-                            <td class="text-[10px] italic ${gradeClass}">${grade}</td>
-                        </tr>
-                    `;
-                }).join('');
-            } catch (err) { console.error(err); }
-            finally { showLoading(false); }
-        }
+const gameFromHash = () => games.find((game) => gameKey(game) === location.hash.slice(1));
 
-        window.onload = loadMatchList;
-    </script>
+// 경기 수(GP)는 시즌에만 있는 칸이라 경기 화면으로 오면 득점순으로 돌린다
+function resetSeasonSort() {
+  if (state.sortKey === 'GP') state.sortKey = 'PTS';
+}
+
+// 점수판과 선수 표의 쿼터 버튼은 같이 움직인다
+function selectQuarter(quarter, containerId) {
+  Object.assign(state, { quarter, scope: 'game' });
+  resetSeasonSort();
+  $('content').style.minHeight = `${$('content').offsetHeight}px`; // 줄 수가 줄어도 화면이 튀지 않게
+  renderAll();
+  $(containerId).querySelector(`[data-quarter="${quarter}"]`).focus({ preventScroll: true });
+}
+
+/* ---------- 공유 ---------- */
+// 인터넷 주소로 열었을 때만 링크가 쓸모 있다. PC 파일로 열면 빈 글자
+function shareLink() {
+  if (!location.protocol.startsWith('http')) return '';
+  return `${location.href.split('#')[0]}#${gameKey(state.game)}`;
+}
+
+function resultText() {
+  const { game } = state;
+  const { TOTAL } = game.boxes;
+  const quarters = quarterNames(game).map((name) => `${game.boxes[name].us.PTS}:${game.boxes[name].opp.PTS}`);
+  const leader = (key) => {
+    const best = bestBy(TOTAL.players, key)[0];
+    return `${LABELS[key]} ${best ? `${best.Name} ${best[key]}` : '-'}`;
+  };
+  return [
+    `[${TEAM}] ${gameDay(game)} vs ${game.oppName}`,
+    `${TOTAL.us.PTS}:${TOTAL.opp.PTS} ${resultWord(margin(TOTAL))}`,
+    ...(quarters.length ? [`쿼터 ${quarters.join(' / ')}`] : []),
+    ...['PTS', 'REB', 'AST'].map(leader),
+  ].join('\n');
+}
+
+const resultWithLink = () => [resultText(), shareLink()].filter(Boolean).join('\n');
+
+function openShare() {
+  const { game } = state;
+  const hasLink = Boolean(shareLink());
+  $('share-summary').textContent = hasLink
+    ? `${gameDay(game)} ${game.oppName}전. 링크를 누르면 이 경기가 바로 열림.`
+    : '지금은 링크를 만들 수 없음. 인터넷 주소(https)로 열면 됨.';
+  $('copy-link').disabled = !hasLink;
+  $('share-app').hidden = !navigator.share;
+  $('share-dialog').showModal();
+}
+
+async function copyText(button, text) {
+  const label = button.textContent;
+  button.disabled = true;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = '복사됨';
+  } catch {
+    button.textContent = '복사 안 됨';
+  }
+  setTimeout(() => {
+    button.textContent = label;
+    button.disabled = false;
+  }, 1400);
+}
+
+async function start() {
+  showStatus('경기 목록 불러오는 중');
+  try {
+    games = (await request({ action: 'get_list' })).matchList || [];
+    if (games.length && games[0].no == null) throw new Error('Apps Script를 새 버전으로 배포해 주세요.');
+    if (!games.length) showStatus('LIST 시트에 등록된 경기가 없습니다.');
+    else await openGame(gameFromHash() || games[0]);
+  } catch (error) {
+    showStatus(`목록을 불러오지 못했습니다. ${error.message}`, true);
+  }
+}
+
+/* ========== 9. 버튼 연결 ========== */
+// 안쪽 버튼이 눌리면 그 버튼을 넘겨준다
+function onButton(containerId, handler) {
+  $(containerId).addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (button) handler(button);
+  });
+}
+
+$('game-select').addEventListener('change', (event) => goToGame(games.find((game) => gameKey(game) === event.target.value)));
+$('prev-game').addEventListener('click', () => goToGame(games[games.indexOf(state.game) + 1]));
+$('next-game').addEventListener('click', () => goToGame(games[games.indexOf(state.game) - 1]));
+$('share').addEventListener('click', openShare);
+$('copy-link').addEventListener('click', (event) => copyText(event.currentTarget, shareLink()));
+$('copy-result').addEventListener('click', (event) => copyText(event.currentTarget, resultWithLink()));
+$('share-app').addEventListener('click', () => navigator.share({ text: resultWithLink() }).catch(() => {})); // 취소는 오류가 아니다
+$('share-close').addEventListener('click', () => $('share-dialog').close());
+$('retry').addEventListener('click', () => (state.game ? openGame(state.game) : start()));
+$('player-close').addEventListener('click', () => $('player-dialog').close());
+window.addEventListener('hashchange', () => {
+  const game = gameFromHash();
+  if (game && game !== state.game) openGame(game);
+});
+
+for (const id of ['score-quarters', 'table-quarters']) onButton(id, (button) => selectQuarter(button.dataset.quarter, id));
+onButton('stats-body', (button) => openPlayer(button.dataset.player));
+onButton('scope-tabs', (button) => {
+  state.scope = button.dataset.value;
+  resetSeasonSort();
+  renderTable();
+  if (state.scope === 'season') loadSeason(state.game.year);
+});
+onButton('view-tabs', (button) => {
+  state.view = button.dataset.value;
+  if (state.sortKey !== 'GP' && !VIEWS[state.view].includes(state.sortKey)) state.sortKey = 'PTS';
+  renderTable();
+});
+onButton('stats-head', (button) => {
+  const key = button.dataset.sort;
+  state.sortDir = state.sortKey === key ? -state.sortDir : -1;
+  state.sortKey = key;
+  renderTable();
+  $('stats-head').querySelector(`[data-sort="${key}"]`).focus();
+});
+
+start();
+</script>
 </body>
 </html>
