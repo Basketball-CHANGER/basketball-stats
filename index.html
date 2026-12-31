@@ -107,8 +107,7 @@ button:disabled { opacity: .4; cursor: default; }
 /* ---------- 6. 선수 표 ---------- */
 .table-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .table-tools h2 { margin-right: auto; }
-.table-tools .tabs:nth-of-type(1) { width: 184px; }
-.table-tools .tabs:nth-of-type(2) { width: 192px; }
+.table-tools .tabs { width: 192px; }
 .table-scroll { margin-top: 8px; overflow-x: auto; }
 table { width: 100%; min-width: var(--table-width); border-collapse: collapse; table-layout: fixed; }
 th, td { height: var(--row); padding: 0 4px; text-align: right; white-space: nowrap; }
@@ -128,7 +127,6 @@ tr > .player { position: sticky; left: 0; z-index: 1; width: 112px; padding-left
 .foul.is-out { background: var(--orange); }
 tfoot .player { overflow: hidden; text-overflow: ellipsis; }
 tfoot tr + tr > * { color: var(--muted); }
-.table-note { margin-top: 16px; }
 
 /* ---------- 7. 선수 상세 창, 공유 창 ---------- */
 dialog { width: min(416px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: var(--radius-card); background: var(--white); color: inherit; }
@@ -153,7 +151,7 @@ dialog > .primary { background: var(--navy); color: var(--white); }
   .score-name, .quarters b { font-size: var(--text-m); }
   .quarters i { display: block; line-height: 16px; }
   .table-tools h2 { flex: 1 0 100%; }
-  .table-tools .tabs:nth-of-type(n) { width: 100%; }
+  .table-tools .tabs { width: 100%; }
 }
 </style>
 </head>
@@ -200,9 +198,6 @@ dialog > .primary { background: var(--navy); color: var(--white); }
     <section class="card">
       <div class="table-tools">
         <h2 id="table-title" aria-live="polite"></h2>
-        <div id="scope-tabs" class="tabs" role="group" aria-label="범위">
-          <button data-value="game">이 경기</button><button data-value="season">시즌 평균</button>
-        </div>
         <div id="view-tabs" class="tabs" role="group" aria-label="항목">
           <button data-value="base">기본</button><button data-value="shot">슛</button><button data-value="all">전체</button>
         </div>
@@ -215,7 +210,6 @@ dialog > .primary { background: var(--navy); color: var(--white); }
           <tfoot id="stats-foot"></tfoot>
         </table>
       </div>
-      <p id="table-note" class="note table-note" hidden></p>
     </section>
   </main>
 </div>
@@ -243,7 +237,6 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbxVBBubwPGF3POxiou4eJux
 const TEAM = '체인저';
 const FOUL_WARNING = 4;
 const FOUL_OUT = 5;
-const PARALLEL_LOADS = 4;
 const TIMEOUT_MS = 30000;
 const SAVED_KEY = 'changer-saved-1';
 const SAVED_GAMES = 80;
@@ -252,7 +245,7 @@ const RECHECK_MS = 60000; // 이 시간 안에 읽은 경기는 다시 확인하
 
 const STATS = ['MIN', 'PF', 'PTS', 'FGM', 'FGA', 'TPM', 'TPA', 'FTM', 'FTA', 'OR', 'DR', 'REB', 'AST', 'STL', 'BLK', 'TO'];
 const LABELS = {
-  GP: '경기', MIN: '시간', PTS: '득점', REB: '리바운드', AST: '어시스트', STL: '스틸', BLK: '블록', TO: '턴오버',
+  MIN: '시간', PTS: '득점', REB: '리바운드', AST: '어시스트', STL: '스틸', BLK: '블록', TO: '턴오버',
   PF: '파울', PER: 'PER', FG: '2점', TP: '3점', FT: '자유투', OR: '공격 리바', DR: '수비 리바',
 };
 const SHORT_LABELS = { ...LABELS, REB: '리바', AST: '어시', OR: '공리', DR: '수리' };
@@ -264,8 +257,7 @@ const VIEWS = {
 const COLUMN_WIDTH = { player: 112, shot: 128, number: 56 };
 
 /* ========== 2. 상태 ========== */
-const state = { game: null, quarter: 'TOTAL', scope: 'game', view: 'base', sortKey: 'PTS', sortDir: -1 };
-const seasons = {}; // 연도별 { data, loading }
+const state = { game: null, quarter: 'TOTAL', view: 'base', sortKey: 'PTS', sortDir: -1 };
 let games = [];
 let openCount = 0; // 늦게 온 옛 응답을 버리기 위한 번호
 
@@ -400,50 +392,13 @@ async function recheckGame(game) {
 }
 
 function renderChanged(game) {
-  delete seasons[game.year];
   renderGameList();
   if (state.game !== game) return;
   if (!game.boxes[state.quarter]) state.quarter = 'TOTAL';
   renderAll();
-  if (state.scope === 'season') loadSeason(game.year);
 }
 
-/* ========== 6. 시즌 ========== */
-// 같은 해 경기를 나눠 읽는다. 실패한 경기는 다음에 다시 시도한다
-async function loadSeason(year) {
-  const season = (seasons[year] ??= {});
-  if (season.loading || (season.data && !season.data.failed)) return;
-  season.loading = true;
-  const list = games.filter((game) => game.year === year);
-  const waiting = list.filter((game) => !game.boxes);
-  let failed = 0;
-
-  const worker = async () => {
-    for (let game = waiting.shift(); game; game = waiting.shift()) {
-      try { await loadGame(game); } catch { failed += 1; }
-      season.progress = `${list.filter((g) => g.boxes).length}/${list.length}`;
-      if (!season.data) renderSeasonIfOpen(year);
-    }
-  };
-  await Promise.all(Array.from({ length: PARALLEL_LOADS }, worker));
-
-  season.data = makeSeason(list.filter((game) => game.boxes?.TOTAL.players.length), failed);
-  season.loading = false;
-  renderSeasonIfOpen(year);
-}
-
-function makeSeason(played, failed) {
-  const rows = played.flatMap((game) => game.boxes.TOTAL.players);
-  const players = mergePlayers(rows).map((player) => ({ ...player, GP: rows.filter((row) => row.Name === player.Name).length }));
-  const team = { ...withPer(sumStats(rows)), GP: played.length };
-  return { players, team, failed };
-}
-
-function renderSeasonIfOpen(year) {
-  if (state.scope === 'season' && state.game.year === year) renderTable();
-}
-
-/* ========== 7. 화면 그리기 ========== */
+/* ========== 6. 화면 그리기 ========== */
 function showStatus(text, canRetry = false) {
   $('status').hidden = !text;
   $('status-text').textContent = text;
@@ -552,41 +507,25 @@ function compareRow(label, us, opp, lowerIsBetter = false) {
 
 /* ---------- 선수 표 ---------- */
 function renderTable() {
-  const isSeason = state.scope === 'season';
-  const season = seasons[state.game.year];
-  renderTableTabs(isSeason);
-  if (isSeason && !season?.data) {
-    $('table-title').textContent = `${state.game.year}년 기록 모으는 중${season?.progress ? ` (${season.progress})` : ''}`;
-    for (const id of ['stats-head', 'stats-body', 'stats-foot']) $(id).innerHTML = '';
-    $('table-note').hidden = true;
-    return;
-  }
-
-  const players = isSeason ? season.data.players : currentBox().players;
-  const team = isSeason ? season.data.team : currentBox().us;
-  const columns = [...(isSeason ? ['GP'] : []), ...VIEWS[state.view]];
+  const { players, us, opp } = currentBox();
+  const columns = VIEWS[state.view];
   const sorted = [...players].sort((a, b) => (sortValue(a) - sortValue(b)) * state.sortDir || b.PTS - a.PTS);
   const cells = (row, isTeam) => columns.map((key) => `<td class="${key === state.sortKey ? 'is-sorted' : ''}">${cellText(row, key, isTeam)}</td>`).join('');
   const footRow = (label, row) => `<tr><th class="player" scope="row">${escapeHtml(label)}</th>${cells(row, true)}</tr>`;
 
-  $('table-title').textContent = isSeason ? `${state.game.year}년 평균 (${team.GP}경기)` : `${quarterLabel(state.quarter)} 선수 기록`;
+  renderTableTabs();
+  $('table-title').textContent = `${quarterLabel(state.quarter)} 선수 기록`;
   $('stats').style.setProperty('--table-width', `${columns.reduce((sum, key) => sum + COLUMN_WIDTH[isShot(key) ? 'shot' : 'number'], COLUMN_WIDTH.player)}px`);
   $('stats-head').innerHTML = `<tr><th class="player" scope="col">선수</th>${columns.map(headCell).join('')}</tr>`;
   $('stats-body').innerHTML = sorted
     .map((row) => `<tr><th class="player" scope="row"><button data-player="${escapeHtml(row.Name)}"><span>${escapeHtml(row.No)}</span>${escapeHtml(row.Name)}</button></th>${cells(row, false)}</tr>`)
     .join('');
-  $('stats-foot').innerHTML = footRow(TEAM, team) + (isSeason ? '' : footRow(state.game.oppName, currentBox().opp));
-  $('table-note').hidden = !isSeason;
-  if (isSeason) {
-    const { failed } = season.data;
-    $('table-note').textContent = `득점·리바운드 등은 뛴 경기당 평균, 슛은 합계.${failed ? ` ${failed}경기는 불러오지 못해 빠짐.` : ''}`;
-  }
+  $('stats-foot').innerHTML = footRow(TEAM, us) + footRow(state.game.oppName, opp);
 }
 
-function renderTableTabs(isSeason) {
-  for (const button of $('scope-tabs').children) button.setAttribute('aria-pressed', button.dataset.value === state.scope);
+function renderTableTabs() {
   for (const button of $('view-tabs').children) button.setAttribute('aria-pressed', button.dataset.value === state.view);
-  $('table-quarters').hidden = isSeason || !quarterNames(state.game).length;
+  $('table-quarters').hidden = !quarterNames(state.game).length;
   $('table-quarters').innerHTML = Object.keys(state.game.boxes)
     .map((name) => `<button data-quarter="${name}" aria-pressed="${name === state.quarter}">${quarterLabel(name)}</button>`)
     .join('');
@@ -596,24 +535,19 @@ function headCell(key) {
   const isSorted = key === state.sortKey;
   const ariaSort = isSorted ? `aria-sort="${state.sortDir < 0 ? 'descending' : 'ascending'}"` : '';
   const width = state.view === 'all' && isShot(key) ? 'class="shot-column"' : '';
-  const suffix = state.scope === 'season' && isShot(key) ? ' 합계' : '';
   const arrow = isSorted ? (state.sortDir < 0 ? '↓' : '↑') : '';
-  return `<th scope="col" ${width} ${ariaSort}><button data-sort="${key}">${SHORT_LABELS[key]}${suffix}${arrow}</button></th>`;
+  return `<th scope="col" ${width} ${ariaSort}><button data-sort="${key}">${SHORT_LABELS[key]}${arrow}</button></th>`;
 }
-
-// 시즌은 뛴 경기 수로 나눈 평균, 한 경기는 그대로
-const perGame = (row, key) => (state.scope === 'season' && key !== 'GP' ? row[key] / (row.GP || 1) : row[key]);
 
 function sortValue(row) {
   const key = state.sortKey;
-  if (!isShot(key)) return perGame(row, key);
+  if (!isShot(key)) return row[key];
   return tried(row, key) ? made(row, key) / tried(row, key) : -1;
 }
 
 function cellText(row, key, isTeam) {
   if (key === 'MIN' && isTeam) return '–'; // 팀은 출전 시간이 뜻이 없다
   if (isShot(key)) return `${made(row, key)}/${tried(row, key)}<span class="percent">${percent(row, key)}</span>`;
-  if (state.scope === 'season') return key === 'GP' ? row.GP : perGame(row, key).toFixed(1);
   if (key === 'PF' && !isTeam && state.quarter === 'TOTAL') return foulText(row.PF);
   return Math.round(row[key] * 10) / 10;
 }
@@ -626,7 +560,7 @@ function foulText(count) {
 
 /* ---------- 선수 상세 창 ---------- */
 function openPlayer(name) {
-  const { number, summary, rows } = state.scope === 'season' ? seasonPlayer(name) : gamePlayer(name);
+  const { number, summary, rows } = gamePlayer(name);
   const max = Math.max(...rows.map((row) => row.points), 1);
   $('player-name').textContent = number === '' ? name : `${name} ${number}번`;
   $('player-summary').textContent = summary;
@@ -648,22 +582,10 @@ function gamePlayer(name) {
   return { number: total.No, summary: `${gameDay(game)} ${game.oppName}전. ${total.PTS}점 ${total.REB}리바운드 ${total.AST}어시스트`, rows };
 }
 
-function seasonPlayer(name) {
-  const recent = games
-    .filter((game) => game.year === state.game.year && game.boxes && findPlayer(game.boxes.TOTAL, name))
-    .slice(0, 10);
-  const rows = recent.map((game) => {
-    const { PTS } = findPlayer(game.boxes.TOTAL, name);
-    return { label: `${Number(game.month)}/${Number(game.date.slice(8))}`, points: PTS, text: `${PTS}점` };
-  });
-  return { number: findPlayer(seasons[state.game.year].data, name).No, summary: `최근 ${recent.length}경기 득점`, rows };
-}
-
-/* ========== 8. 동작 ========== */
+/* ========== 7. 동작 ========== */
 async function openGame(game, recheck = true) {
   const turn = ++openCount;
-  Object.assign(state, { game, quarter: 'TOTAL', scope: 'game' });
-  resetSeasonSort();
+  Object.assign(state, { game, quarter: 'TOTAL' });
   $('content').style.minHeight = '';
   $('content').classList.add('is-loading');
   renderGameList();
@@ -691,15 +613,9 @@ function goToGame(game) {
 
 const gameFromHash = () => games.find((game) => gameKey(game) === location.hash.slice(1));
 
-// 경기 수(GP)는 시즌에만 있는 칸이라 경기 화면으로 오면 득점순으로 돌린다
-function resetSeasonSort() {
-  if (state.sortKey === 'GP') state.sortKey = 'PTS';
-}
-
 // 점수판과 선수 표의 쿼터 버튼은 같이 움직인다
 function selectQuarter(quarter, containerId) {
-  Object.assign(state, { quarter, scope: 'game' });
-  resetSeasonSort();
+  state.quarter = quarter;
   $('content').style.minHeight = `${$('content').offsetHeight}px`; // 줄 수가 줄어도 화면이 튀지 않게
   renderAll();
   $(containerId).querySelector(`[data-quarter="${quarter}"]`).focus({ preventScroll: true });
@@ -795,7 +711,7 @@ async function applyStart(options) {
   renderHeader();
 }
 
-/* ========== 9. 버튼 연결 ========== */
+/* ========== 8. 버튼 연결 ========== */
 // 안쪽 버튼이 눌리면 그 버튼을 넘겨준다
 function onButton(containerId, handler) {
   $(containerId).addEventListener('click', (event) => {
@@ -821,15 +737,9 @@ window.addEventListener('hashchange', () => {
 
 for (const id of ['score-quarters', 'table-quarters']) onButton(id, (button) => selectQuarter(button.dataset.quarter, id));
 onButton('stats-body', (button) => openPlayer(button.dataset.player));
-onButton('scope-tabs', (button) => {
-  state.scope = button.dataset.value;
-  resetSeasonSort();
-  renderTable();
-  if (state.scope === 'season') loadSeason(state.game.year);
-});
 onButton('view-tabs', (button) => {
   state.view = button.dataset.value;
-  if (state.sortKey !== 'GP' && !VIEWS[state.view].includes(state.sortKey)) state.sortKey = 'PTS';
+  if (!VIEWS[state.view].includes(state.sortKey)) state.sortKey = 'PTS';
   renderTable();
 });
 onButton('stats-head', (button) => {
