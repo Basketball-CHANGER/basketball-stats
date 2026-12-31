@@ -47,8 +47,8 @@ kbd { font: inherit; font-size: var(--text-s); opacity: .7; }
 .fields input, .field input { font-size: var(--text-m); color: var(--navy); }
 .draft { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
 
-.row:has(> .grow) { align-items: end; }
-.grow { flex: 1; }
+.secret { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: 8px; margin-top: -8px; }
+.secret button { padding: 0; }
 .remember { display: flex; gap: 8px; align-items: center; min-height: var(--control); }
 .remember input { width: 20px; height: 20px; box-shadow: none; }
 
@@ -127,7 +127,9 @@ dialog::backdrop { background: #0007; }
     <form id="link-form" class="stack">
       <h2>다른 기기와 이어 하기</h2>
       <p class="note">컴과 폰에서 같은 비밀번호를 넣으면 하던 기록이 양쪽에 다 보임. 안 넣으면 이 기기에만 남음.</p>
-      <div class="row"><label class="field grow">비밀번호<input id="link-password" type="password" autocomplete="current-password" required></label><button class="primary">연결</button></div>
+      <label class="field" for="link-password">비밀번호</label>
+      <div class="secret"><input id="link-password" type="password" autocomplete="current-password" required><button type="button" data-reveal="link-password" aria-pressed="false">보기</button></div>
+      <button class="primary">연결</button>
       <label class="remember"><input id="link-remember" type="checkbox"> 이 기기에서 기억하기 (같이 쓰는 컴이면 끄기)</label>
       <p id="link-status" class="note" role="status"></p>
     </form>
@@ -668,7 +670,8 @@ function openFinishDialog() {
   openDialog(`<h2>저장 전 확인</h2>
     <p class="note">쿼터 점수가 영상 점수판과 같은지 보기. 이름 옆 숫자는 출전 시간(분).</p>
     ${sections.join('')}
-    <label class="field">비밀번호<input id="save-password" type="password" autocomplete="current-password" value="${escapeHtml(password)}" required></label>
+    <label class="field" for="save-password">비밀번호</label>
+    <div class="secret"><input id="save-password" type="password" autocomplete="current-password" value="${escapeHtml(password)}" required><button type="button" data-reveal="save-password" aria-pressed="false">보기</button></div>
     <p id="save-status" class="note" role="status">${draft.fileId ? '전에 저장한 경기 파일을 이 내용으로 바꿈.' : '새 경기 파일을 만들고 LIST에 한 줄 추가함.'}</p>
     <div class="row"><button id="save" class="primary">시트에 저장</button>${CANCEL}</div>`, save);
 }
@@ -930,6 +933,18 @@ function onButton(id, handler) {
   });
 }
 
+// 비밀번호 보기, 숨기기
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-reveal]');
+  if (!button) return;
+  const input = $(button.dataset.reveal);
+  const isShown = input.type === 'password';
+  input.type = isShown ? 'text' : 'password';
+  button.textContent = isShown ? '숨기기' : '보기';
+  button.setAttribute('aria-pressed', isShown);
+  input.focus();
+});
+
 const now = new Date();
 $('new-date').value = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 $('new-form').addEventListener('submit', createDraft);
@@ -954,6 +969,7 @@ $('link-form').addEventListener('submit', async (event) => {
     await link($('link-password').value, $('link-remember').checked);
     $('link-status').textContent = '';
     $('link-password').value = '';
+    if ($('link-password').type === 'text') document.querySelector('[data-reveal="link-password"]').click(); // 다음에 열 때는 가려진 채로
     renderSetup();
   } catch (error) {
     password = '';
