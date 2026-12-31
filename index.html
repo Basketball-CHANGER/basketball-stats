@@ -64,7 +64,7 @@ button:disabled { opacity: .4; cursor: default; }
 .score .away { grid-column: 3; }
 .score-result { grid-area: 2 / 2; white-space: nowrap; }
 .score-result strong { display: block; border-radius: var(--radius-box); background: var(--navy); color: var(--white); line-height: 32px; font-weight: 700; }
-.score-result span { display: block; margin-top: 8px; font-size: var(--text-s); line-height: 20px; color: var(--muted); }
+.score-result span { display: block; white-space: pre; margin-top: 8px; font-size: var(--text-s); line-height: 20px; color: var(--muted); }
 .quarters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-radius: var(--radius-box); background: var(--soft); }
 .quarters button { height: auto; padding: 12px 0; border-radius: var(--radius-box); background: none; }
 .quarters span { display: block; font-size: var(--text-s); line-height: 20px; color: var(--muted); }
@@ -270,6 +270,9 @@ const tried = (row, shot) => row[`${shot}A`];
 const percent = (row, shot) => (tried(row, shot) ? `${Math.round((made(row, shot) / tried(row, shot)) * 100)}%` : '–');
 const gameKey = (game) => `${game.date}-${game.no}`;
 const gameDay = (game) => `${Number(game.month)}월 ${Number(game.date.slice(8))}일 (${game.day})`;
+// 같은 날 여러 번 했을 때만 1경기, 2경기를 붙인다
+const gameOrder = (game) => (game.sameDay > 1 ? `${game.no}경기` : '');
+const gameTitle = (game) => [gameDay(game), gameOrder(game)].filter(Boolean).join(' ');
 const margin = (box) => box.us.PTS - box.opp.PTS;
 const currentBox = () => state.game.boxes[state.quarter];
 const quarterNames = (game) => Object.keys(game.boxes).filter((name) => name !== 'TOTAL');
@@ -409,9 +412,8 @@ function renderGameList() {
   const months = {};
   for (const game of games) (months[game.date.slice(0, 7)] ??= []).push(game);
   const option = (game) => {
-    const order = game.sameDay > 1 ? ` ${game.no}경기` : '';
     const result = game.boxes ? ` ${resultWord(margin(game.boxes.TOTAL))}` : '';
-    return `<option value="${gameKey(game)}">${escapeHtml(gameDay(game) + order)} ${escapeHtml(game.oppName)}${result}</option>`;
+    return `<option value="${gameKey(game)}">${escapeHtml(gameTitle(game))} ${escapeHtml(game.oppName)}${result}</option>`;
   };
   $('game-select').innerHTML = Object.entries(months)
     .map(([month, list]) => `<optgroup label="${month.replace('-', '년 ')}월">${list.map(option).join('')}</optgroup>`)
@@ -446,7 +448,7 @@ function renderScore() {
   $('home-score').classList.toggle('is-behind', diff < 0);
   $('away-score').classList.toggle('is-behind', diff > 0);
   $('away-name').textContent = game.oppName;
-  $('result-date').textContent = isTotal ? gameDay(game) : quarterLabel(quarter);
+  $('result-date').textContent = [isTotal ? gameDay(game) : quarterLabel(quarter), gameOrder(game)].filter(Boolean).join('\n');
   if (isTotal) $('result').textContent = diff ? `${Math.abs(diff)}점 ${resultWord(diff)}` : '무승부';
   else $('result').textContent = diff ? `${diff > 0 ? '+' : '−'}${Math.abs(diff)}` : '동점';
 
@@ -579,7 +581,7 @@ function gamePlayer(name) {
     const player = findPlayer(game.boxes[quarter], name);
     return { label: quarter, points: player ? player.PTS : 0, text: player ? `${player.PTS}점, 파울 ${player.PF}` : '쉼' };
   });
-  return { number: total.No, summary: `${gameDay(game)} ${game.oppName}전. ${total.PTS}점 ${total.REB}리바운드 ${total.AST}어시스트`, rows };
+  return { number: total.No, summary: `${gameTitle(game)} ${game.oppName}전. ${total.PTS}점 ${total.REB}리바운드 ${total.AST}어시스트`, rows };
 }
 
 /* ========== 7. 동작 ========== */
@@ -637,7 +639,7 @@ function resultText() {
     return `${LABELS[key]} ${best ? `${best.Name} ${best[key]}` : '-'}`;
   };
   return [
-    `[${TEAM}] ${gameDay(game)} vs ${game.oppName}`,
+    `[${TEAM}] ${gameTitle(game)} vs ${game.oppName}`,
     `${TOTAL.us.PTS}:${TOTAL.opp.PTS} ${resultWord(margin(TOTAL))}`,
     ...(quarters.length ? [`쿼터 ${quarters.join(' / ')}`] : []),
     ...['PTS', 'REB', 'AST'].map(leader),
@@ -650,7 +652,7 @@ function openShare() {
   const { game } = state;
   const hasLink = Boolean(shareLink());
   $('share-summary').textContent = hasLink
-    ? `${gameDay(game)} ${game.oppName}전. 링크를 누르면 이 경기가 바로 열림.`
+    ? `${gameTitle(game)} ${game.oppName}전. 링크를 누르면 이 경기가 바로 열림.`
     : '지금은 링크를 만들 수 없음. 인터넷 주소(https)로 열면 됨.';
   $('copy-link').disabled = !hasLink;
   $('share-app').hidden = !navigator.share;
