@@ -1,0 +1,1049 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>체인저 기록 입력</title>
+<meta name="claude:search" content="농구팀 체인저의 경기 기록 입력 화면. 경기 영상을 보면서 선수와 기록 버튼을 차례로 눌러 쿼터별 기록을 만들고 구글 시트에 저장한다. 왼쪽 영상, 오른쪽 버튼판으로 된 농구 기록 도구다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
+<style>
+/* ---------- 1. 규격 (기록지 화면과 같은 값) ---------- */
+:root {
+  color-scheme: light only;
+  --navy: #061c33; --white: #fff; --orange: #e85508;
+  --page: #f2f4f5; --muted: #566473; --soft: #eaedf0; --line: #d3dae0;
+  --text-s: 13px; --text-m: 16px; --text-l: 20px; --text-xl: 24px;
+  --radius-card: 24px; --radius-control: 12px; --control: 44px;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--navy); font: var(--text-m)/24px "Pretendard Variable", Pretendard, system-ui, sans-serif; font-variant-numeric: tabular-nums; overflow-x: clip; }
+h1, h2, h3, p { margin: 0; }
+h1, h2 { font-size: var(--text-l); line-height: 24px; font-weight: 700; letter-spacing: -.02em; }
+h3 { font-size: var(--text-m); font-weight: 700; }
+button, select, input { height: var(--control); padding: 0 12px; border: 0; border-radius: var(--radius-control); font: inherit; color: inherit; }
+button { background: var(--soft); cursor: pointer; touch-action: manipulation; }
+button:disabled { opacity: .4; cursor: default; }
+input, select { width: 100%; background: var(--white); box-shadow: inset 0 0 0 1px var(--line); }
+input[type=file] { padding: 10px 12px; }
+:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+.primary { background: var(--navy); color: var(--white); font-weight: 600; }
+.card { padding: 20px; border-radius: var(--radius-card); background: var(--white); }
+.note { font-size: var(--text-s); line-height: 20px; color: var(--muted); }
+.warn { color: #b23c00; }
+.stack { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.spread { justify-content: space-between; }
+.chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.chips [aria-pressed=true], .tabs [aria-pressed=true] { background: var(--navy); color: var(--white); font-weight: 600; }
+.tabs { display: flex; border-radius: var(--radius-control); background: var(--soft); }
+.tabs button { flex: 1; padding: 0 4px; background: none; color: var(--muted); }
+kbd { font: inherit; font-size: var(--text-s); opacity: .7; }
+
+/* ---------- 2. 시작 화면 ---------- */
+.setup { max-width: 640px; margin: auto; padding: 16px 16px 48px; }
+.fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fields label, .field { display: grid; gap: 4px; font-size: var(--text-s); line-height: 20px; color: var(--muted); }
+.fields input, .field input { font-size: var(--text-m); color: var(--navy); }
+.draft { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+
+.row:has(> .grow) { align-items: end; }
+.grow { flex: 1; }
+.remember { display: flex; gap: 8px; align-items: center; min-height: var(--control); }
+.remember input { width: 20px; height: 20px; box-shadow: none; }
+
+/* ---------- 3. 입력 화면 ---------- */
+.record { max-width: 1440px; margin: auto; padding: 12px 16px 32px; }
+.board { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(380px, 1fr); gap: 12px; align-items: start; margin-top: 12px; }
+.video { overflow: hidden; padding: 0; }
+.screen { position: relative; aspect-ratio: 16 / 9; background: var(--navy); color: var(--white); }
+.screen video, .screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.screen p { position: absolute; inset: 0; display: grid; place-content: center; padding: 16px; text-align: center; }
+.player-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 12px; }
+.player-bar button { padding: 0 4px; white-space: nowrap; }
+.scoreline { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: baseline; text-align: right; font-weight: 600; }
+.scoreline b { font-size: 32px; line-height: 40px; letter-spacing: -.03em; }
+.scoreline span:last-child { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.pad { display: grid; gap: 8px; }
+.people { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.people button { height: 60px; padding: 0 8px; line-height: 20px; }
+.people b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people small { font-size: var(--text-s); opacity: .8; }
+.people [aria-pressed=true] { background: var(--navy); color: var(--white); }
+.people .opp { box-shadow: inset 0 0 0 2px var(--navy); background: var(--white); }
+.people .opp[aria-pressed=true] { background: var(--navy); }
+.actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.actions button { height: 56px; padding: 0 2px; line-height: 20px; font-weight: 600; }
+.actions kbd { display: block; font-weight: 400; }
+.actions .made { background: var(--navy); color: var(--white); }
+.actions .undo { grid-column: span 2; }
+#pads { min-height: 432px; }
+#ask { min-height: 24px; font-size: var(--text-m); }
+#ask.is-asking { font-size: var(--text-l); font-weight: 700; }
+#ask:not(.is-asking) { font-weight: 500; }
+.log-card { margin-top: 12px; }
+@media (hover: none) { kbd { display: none !important; } }
+.log { display: grid; grid-template-columns: minmax(0, 1fr); max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.log li { display: grid; grid-template-columns: 64px minmax(0, 1fr) var(--control); gap: 8px; align-items: center; border-top: 1px solid var(--soft); }
+.log button { background: none; padding: 0; }
+.log .time { color: var(--muted); text-align: left; }
+.log .time:enabled { text-decoration: underline; text-underline-offset: 4px; }
+
+/* ---------- 4. 창 ---------- */
+dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 24px; border: 0; border-radius: var(--radius-card); background: var(--white); color: inherit; overflow-y: auto; }
+dialog::backdrop { background: #0007; }
+.minutes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 24px; }
+.minutes label { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 8px; align-items: center; }
+.minutes input { padding: 0 8px; text-align: right; }
+.checks { margin: 0; padding-left: 20px; }
+
+@media (max-width: 900px) {
+  .record { padding: 0 0 32px; }
+  .top { padding: 12px 16px 0; }
+  .board { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .board > div { display: contents; }
+  .panel { order: 1; gap: 8px; }
+  .log-card { order: 2; }
+  #pads { gap: 8px; min-height: 0; }
+  .people button { height: 52px; }
+  .actions button { height: 48px; }
+  .scoreline b { font-size: var(--text-xl); line-height: 28px; }
+  .video { position: sticky; top: 0; z-index: 2; border-radius: 0; box-shadow: 0 1px 0 var(--line); }
+  .screen { max-height: 34dvh; width: 100%; }
+  .player-bar { padding: 8px 16px; }
+  .panel { border-radius: 0; padding: 12px 16px; }
+  .log-card { border-radius: 0; margin-top: 12px; }
+}
+@media (max-width: 480px) { .fields { grid-template-columns: 1fr 1fr; } .fields label:nth-child(2) { grid-column: 1 / -1; grid-row: 2; } }
+</style>
+</head>
+<body>
+<main id="setup" class="setup stack">
+  <h1>체인저 기록 입력</h1>
+  <section class="card stack">
+    <h2 id="drafts-title" hidden>이어서 하기</h2>
+    <div id="drafts" class="stack"></div>
+    <p id="drafts-status" class="note" role="status"></p>
+    <form id="link-form" class="stack">
+      <h2>다른 기기와 이어 하기</h2>
+      <p class="note">컴과 폰에서 같은 비밀번호를 넣으면 하던 기록이 양쪽에 다 보임. 안 넣으면 이 기기에만 남음.</p>
+      <div class="row"><label class="field grow">비밀번호<input id="link-password" type="password" autocomplete="current-password" required></label><button class="primary">연결</button></div>
+      <label class="remember"><input id="link-remember" type="checkbox"> 이 기기에서 기억하기 (같이 쓰는 컴이면 끄기)</label>
+      <p id="link-status" class="note" role="status"></p>
+    </form>
+    <div id="linked" class="row spread" hidden><span class="note">다른 기기와 이어져 있음</span><button id="unlink">연결 끊기</button></div>
+  </section>
+  <form id="new-form" class="card stack">
+    <h2>새 경기</h2>
+    <div class="fields">
+      <label>날짜<input id="new-date" type="date" required></label>
+      <label>상대 팀<input id="new-opp" maxlength="30" autocomplete="off" required></label>
+      <label>쿼터 시간(분)<input id="new-minutes" type="number" min="1" max="20" step="1" value="8" required></label>
+    </div>
+    <button class="primary">시작</button>
+    <p id="setup-status" class="note" role="status"></p>
+  </form>
+</main>
+
+<main id="record" class="record" hidden>
+  <header class="top row spread">
+    <div><h1 id="record-title"></h1><p id="sync" class="note" role="status"></p></div>
+    <div class="row"><button id="leave">나가기</button><button id="finish" class="primary">확인하고 저장</button></div>
+  </header>
+  <div class="board">
+    <div>
+      <section class="card video" aria-label="경기 영상">
+        <div id="screen" class="screen"></div>
+        <div class="player-bar">
+          <button data-video="back">−5초</button><button data-video="toggle" id="play">재생</button><button data-video="forward">+5초</button>
+          <button data-video="rate" id="rate">1배속</button><button data-video="pick">영상</button>
+        </div>
+      </section>
+      <section class="card log-card stack" id="log-card">
+        <div class="row spread"><h2>누른 기록</h2><span id="log-count" class="note"></span></div>
+        <ol id="log" class="log"></ol>
+      </section>
+    </div>
+    <section class="card panel stack" aria-label="기록 버튼">
+      <div id="quarter-tabs" class="tabs" role="group" aria-label="쿼터"></div>
+      <div class="scoreline"><span>체인저</span><b id="score"></b><span id="opp-name"></span></div>
+      <div id="lineup" class="stack">
+        <h2 id="lineup-title"></h2>
+        <div id="lineup-chips" class="chips"></div>
+        <div class="row"><button id="lineup-done" class="primary"></button><button id="lineup-add">선수 추가</button></div>
+      </div>
+      <div id="pads" class="stack">
+        <p id="ask" role="status"></p>
+        <div id="people" class="pad people" role="group" aria-label="선수"></div>
+        <button id="skip" hidden></button>
+        <div id="actions" class="pad actions" role="group" aria-label="기록"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="dialog"><form method="dialog" id="dialog-body" class="stack"></form></dialog>
+
+<script type="module">
+/* ========== 1. 설정 ========== */
+// Apps Script 배포 주소. index.html과 같은 주소를 쓴다
+const API_URL = 'https://script.google.com/macros/s/AKfycbxVBBubwPGF3POxiou4eJuxGRJ2nxyimDNOAlYFVfNCBvLWzGQ6h-wo-lTn6cWFlVw-BQ/exec';
+const OPP = '@opp';
+const ON_COURT = 5;
+const FOUL_OUT = 5;
+const QUARTERS = ['1Q', '2Q', '3Q', '4Q', 'OT'];
+const RATES = [1, 1.5, 2, 0.5];
+const STORE_KEY = 'changer-drafts';
+const PASSWORD_KEY = 'changer-password';
+const SYNC_DELAY_MS = 8000; // 마지막으로 누르고 이만큼 지나면 다른 기기용으로도 저장
+
+// 버튼 순서가 키보드 자리와 같다. add는 시트 칸에 더할 값
+const ACTIONS = [
+  { id: '2M', key: 'Q', label: '2점 성공', add: ['FGM', 'FGA'], made: true },
+  { id: '2X', key: 'W', label: '2점 실패', add: ['FGA'] },
+  { id: '3M', key: 'E', label: '3점 성공', add: ['TPM', 'TPA'], made: true },
+  { id: '3X', key: 'R', label: '3점 실패', add: ['TPA'] },
+  { id: 'FM', key: 'A', label: '자유투 성공', add: ['FTM', 'FTA'], made: true },
+  { id: 'FX', key: 'S', label: '자유투 실패', add: ['FTA'] },
+  { id: 'OR', key: 'D', label: '공격 리바', add: ['OR'] },
+  { id: 'DR', key: 'F', label: '수비 리바', add: ['DR'] },
+  { id: 'AST', key: 'Z', label: '어시스트', add: ['AST'] },
+  { id: 'STL', key: 'X', label: '스틸', add: ['STL'] },
+  { id: 'BLK', key: 'C', label: '블록', add: ['BLK'] },
+  { id: 'TO', key: 'V', label: '턴오버', add: ['TO'] },
+  { id: 'PF', key: 'B', label: '파울', add: ['PF'] },
+];
+const ACTION = Object.fromEntries(ACTIONS.map((action) => [action.id, action]));
+const FIELDS = ['PF', 'FGM', 'FGA', 'TPM', 'TPA', 'FTM', 'FTA', 'OR', 'DR', 'AST', 'STL', 'BLK', 'TO'];
+
+/* ========== 2. 상태 ========== */
+let draft = null; // 저장되는 경기 기록
+let quarterName = '1Q';
+let selected = null; // 고른 선수
+let prompt = null; // 이어서 묻는 질문 { title, group, options }
+let password = '';
+let isLinked = false; // 비밀번호가 맞아서 기기끼리 이어지는 상태
+let syncTimer = 0;
+let syncing = null; // 보내는 중인 작업
+let hasConflict = false;
+let player = null; // 영상 조종기 { time, seek, toggle, isPlaying, rate, destroy }
+let fileUrls = {}; // 이번에 연 영상 파일. 새로고침하면 다시 골라야 한다
+
+/* ========== 3. 도구 ========== */
+const $ = (id) => document.getElementById(id);
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const isWeb = location.protocol.startsWith('http');
+const quarter = () => draft.quarters[quarterName];
+const nameOf = (who) => (who === OPP ? draft.opp : who);
+const numberOf = (name) => draft.roster.find((p) => p.name === name)?.no ?? '';
+const quarterLabel = (name) => (name === 'OT' ? '연장' : `${name[0]}쿼터`);
+const round = (value) => Math.round(value * 10) / 10;
+
+function clock(seconds) {
+  if (seconds == null) return '';
+  const s = Math.floor(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function readDrafts() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; }
+}
+
+function writeDrafts(drafts) {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(drafts)); return true; } catch { return false; }
+}
+
+// 누를 때마다 이 기기에 저장한다
+function keep() {
+  draft.updated = Date.now();
+  draft.isDirty = true; // 아직 다른 기기용으로 안 보낸 내용이 있음
+  storeLocal();
+  scheduleSync();
+}
+
+function storeLocal() {
+  draft.lastQuarter = quarterName;
+  if (!writeDrafts({ ...readDrafts(), [draft.id]: draft })) say('이 기기에 임시 저장이 안 됨. 창을 닫으면 기록이 사라짐.', true);
+}
+
+function say(text, isWarning = false) {
+  $('ask').textContent = text;
+  $('ask').className = isWarning ? 'warn' : '';
+}
+
+/* ========== 4. 기록 계산 ========== */
+function tally(events, who) {
+  const row = Object.fromEntries(FIELDS.map((field) => [field, 0]));
+  for (const { acts } of events) {
+    for (const act of acts) if (act.who === who) for (const field of ACTION[act.id].add) row[field] += 1;
+  }
+  return { ...row, PTS: row.FGM * 2 + row.TPM * 3 + row.FTM };
+}
+
+function namesIn(q) {
+  const names = new Set(Object.keys(q.minutes));
+  for (const { acts } of q.events) for (const { who } of acts) if (who !== OPP) names.add(who);
+  return [...names];
+}
+
+function sumRows(rows) {
+  const total = tally([], '');
+  for (const row of rows) for (const key of Object.keys(total)) total[key] += row[key];
+  return total;
+}
+
+const teamTotal = (q) => sumRows(namesIn(q).map((name) => tally(q.events, name)));
+const allEvents = () => QUARTERS.flatMap((name) => draft.quarters[name].events);
+const usedQuarters = () => QUARTERS.filter((name) => draft.quarters[name].events.length || Object.keys(draft.quarters[name].minutes).length);
+
+// 서로 짝이 맞아야 하는 기록을 살핀다
+function findProblems(name) {
+  const q = draft.quarters[name];
+  const us = teamTotal(q);
+  const opp = tally(q.events, OPP);
+  const missed = (row) => row.FGA - row.FGM + (row.TPA - row.TPM);
+  const problems = [];
+  const over = (a, b, text) => { if (a > b) problems.push(`${text} (${a} > ${b})`); };
+  over(us.STL, opp.TO, '우리 스틸이 상대 턴오버보다 많음');
+  over(opp.STL, us.TO, '상대 스틸이 우리 턴오버보다 많음');
+  over(us.AST, us.FGM + us.TPM, '우리 어시스트가 넣은 슛보다 많음');
+  over(opp.AST, opp.FGM + opp.TPM, '상대 어시스트가 넣은 슛보다 많음');
+  over(us.BLK, missed(opp), '우리 블록이 상대가 놓친 슛보다 많음');
+  over(opp.BLK, missed(us), '상대 블록이 우리가 놓친 슛보다 많음');
+  const minutes = round(Object.values(q.minutes).reduce((sum, value) => sum + value, 0));
+  const expected = draft.minutes * ON_COURT;
+  if (name !== 'OT' && minutes !== expected) problems.push(`출전 시간 합계가 ${minutes}분 (5명이면 ${expected}분)`);
+  return problems;
+}
+
+/* ========== 5. 기록 누르기 ========== */
+function addEvent(who, id) {
+  const acts = [{ who, id }];
+  // 우리 스틸이면 상대 턴오버는 물을 것 없이 하나 올린다
+  if (id === 'STL' && who !== OPP) acts.push({ who: OPP, id: 'TO' });
+  const event = { time: player ? player.time() : null, video: videoFor(quarterName)?.id || '', acts };
+  quarter().events.push(event);
+  selected = null;
+  prompt = followUp(event, who, id);
+  keep();
+  const fouls = id === 'PF' && who !== OPP ? tally(allEvents(), who).PF : 0;
+  if (fouls >= FOUL_OUT) say(`${who} 파울 ${fouls}개, 퇴장`, true);
+  else say(`${nameOf(who)} ${ACTION[id].label}`);
+  renderRecord();
+}
+
+// 기록에 딸린 짝 기록을 묻는다
+function followUp(event, who, id) {
+  const ours = who !== OPP;
+  const mates = (actId, except) => quarter().court
+    .map((name, index) => ({ key: String(index + 1), who: name, id: actId }))
+    .filter((option) => option.who !== except);
+  const theirs = (actId) => ({ key: '0', who: OPP, id: actId });
+  if (id === '2M' || id === '3M') return { event, title: '어시스트는?', none: '없음', options: ours ? mates('AST', who) : [theirs('AST')] };
+  if (id === '2X' || id === '3X') return { event, title: '리바운드는?', none: '없음 (아웃 등)', options: [...mates(ours ? 'OR' : 'DR'), theirs(ours ? 'DR' : 'OR')] };
+  if (id === 'STL' && !ours) return { event, title: '누구 턴오버?', none: '모름', options: mates('TO') };
+  if (id === 'TO') return { event, title: '스틸은?', none: '없음', options: ours ? [theirs('STL')] : mates('STL') };
+  return null;
+}
+
+function answerPrompt(option) {
+  if (option) {
+    prompt.event.acts.push({ who: option.who, id: option.id });
+  }
+  say(describe(prompt.event));
+  prompt = null;
+  keep();
+  renderRecord();
+}
+
+const describe = (event) => event.acts.map(({ who, id }) => `${nameOf(who)} ${ACTION[id].label}`).join(', ');
+
+function removeEvent(index) {
+  const [removed] = quarter().events.splice(index, 1);
+  if (!removed) return;
+  prompt = null;
+  keep();
+  renderRecord();
+  say(`지움: ${describe(removed)}`);
+}
+
+function pressAction(id) {
+  if (!selected) { say('선수를 먼저 고르기', true); return; }
+  addEvent(selected, id);
+}
+
+function pressPerson(who) {
+  if (prompt) {
+    const option = prompt.options.find((item) => item.who === who);
+    if (option) answerPrompt(option);
+    return;
+  }
+  selected = selected === who ? null : who;
+  renderPeople();
+}
+
+/* ========== 6. 영상 ========== */
+// 쿼터에 따로 고른 영상이 없으면 앞 쿼터 영상을 이어 쓴다
+function videoFor(name) {
+  for (let i = QUARTERS.indexOf(name); i >= 0; i -= 1) {
+    const { video } = draft.quarters[QUARTERS[i]];
+    if (video) return video;
+  }
+  return null;
+}
+
+const youtubeId = (url) => url.match(/(?:youtu\.be\/|[?&]v=|\/(?:embed|shorts|live)\/)([\w-]{11})/)?.[1] || '';
+
+let shownVideo = '';
+const lastTime = () => quarter().events.findLast((event) => event.time != null && event.video === videoFor(quarterName)?.id)?.time;
+
+async function showVideo() {
+  const video = videoFor(quarterName);
+  const key = video ? video.id + (fileUrls[video.id] || '') : '';
+  if (key === shownVideo && (player || !video)) return;
+  shownVideo = key;
+  player?.destroy();
+  player = null;
+  if (!video) return showScreenText('아래 "영상"을 눌러 유튜브 링크나 영상 파일을 고르기. 영상 없이 기록만 해도 됨.');
+  if (video.kind === 'youtube') return showYoutube(video.id);
+  if (!fileUrls[video.id]) return showScreenText(`"${video.id}" 파일을 다시 골라야 함. 아래 "영상"을 누르기.`);
+  return showFile(fileUrls[video.id]);
+}
+
+function showScreenText(text) {
+  $('screen').innerHTML = `<p>${escapeHtml(text)}</p>`;
+  renderPlayerBar();
+}
+
+function showFile(url) {
+  const element = document.createElement('video');
+  Object.assign(element, { src: url, playsInline: true, preload: 'metadata' });
+  element.addEventListener('error', () => { player = null; showScreenText('이 파일은 브라우저에서 못 엶. mp4(H.264)로 바꾸거나 유튜브 링크를 쓰기.'); });
+  for (const type of ['play', 'pause']) element.addEventListener(type, renderPlayerBar);
+  $('screen').replaceChildren(element);
+  player = {
+    time: () => element.currentTime,
+    seek: (seconds) => { element.currentTime = Math.max(0, seconds); },
+    toggle: () => (element.paused ? element.play().catch(() => {}) : element.pause()),
+    isPlaying: () => !element.paused,
+    rate: (value) => { element.playbackRate = value; },
+    destroy: () => element.pause(),
+  };
+  element.addEventListener('loadedmetadata', () => { if (lastTime()) player?.seek(lastTime()); }, { once: true });
+  renderPlayerBar();
+}
+
+let youtubeApi = null;
+function loadYoutubeApi() {
+  youtubeApi ??= new Promise((resolve, reject) => {
+    window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+    const script = document.createElement('script');
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.onerror = () => { youtubeApi = null; reject(new Error('유튜브를 불러오지 못함')); };
+    document.head.append(script);
+  });
+  return youtubeApi;
+}
+
+const YOUTUBE_ERRORS = {
+  100: '영상을 볼 수 없음. 유튜브에서 "비공개"를 "일부 공개"로 바꾸기.',
+  101: '이 영상은 다른 사이트에서 재생이 막혀 있음. 유튜브 영상 설정에서 "퍼가기 허용" 켜기.',
+};
+YOUTUBE_ERRORS[150] = YOUTUBE_ERRORS[101];
+
+async function showYoutube(id) {
+  if (!isWeb) return showScreenText('유튜브 영상은 이 화면을 인터넷 주소(https)로 열어야 재생됨. 지금은 영상 파일을 쓰기.');
+  showScreenText('유튜브 불러오는 중');
+  const key = shownVideo;
+  let YT;
+  try { YT = await loadYoutubeApi(); } catch (error) { shownVideo = ''; return showScreenText(error.message); }
+  if (key !== shownVideo) return undefined;
+  const holder = document.createElement('div');
+  $('screen').replaceChildren(holder);
+  const youtube = new YT.Player(holder, {
+    videoId: id,
+    playerVars: { playsinline: 1, rel: 0, disablekb: 1 },
+    events: {
+      onReady: () => {
+        if (key !== shownVideo) return;
+        player = {
+          time: () => youtube.getCurrentTime(),
+          seek: (seconds) => youtube.seekTo(Math.max(0, seconds), true),
+          toggle: () => (youtube.getPlayerState() === 1 ? youtube.pauseVideo() : youtube.playVideo()),
+          isPlaying: () => youtube.getPlayerState() === 1,
+          rate: (value) => youtube.setPlaybackRate(value),
+          destroy: () => youtube.destroy(),
+        };
+        if (lastTime()) { player.seek(lastTime()); youtube.pauseVideo(); }
+        renderPlayerBar();
+      },
+      onStateChange: renderPlayerBar,
+      onError: ({ data }) => { if (key === shownVideo) { player = null; showScreenText(YOUTUBE_ERRORS[data] || '유튜브 영상을 재생할 수 없음. 공개 설정과 링크를 확인하기.'); } },
+    },
+  });
+  return undefined;
+}
+
+// 유튜브 화면을 누르면 단축키가 안 먹으므로 키보드를 되찾아온다
+window.addEventListener('blur', () => setTimeout(() => {
+  if (document.activeElement?.tagName === 'IFRAME') { document.activeElement.blur(); window.focus(); }
+}, 150));
+
+let rateIndex = 0;
+function videoCommand(command) {
+  if (command === 'pick') return openVideoDialog();
+  if (!player) return undefined;
+  if (command === 'toggle') player.toggle();
+  if (command === 'back') player.seek(player.time() - 5);
+  if (command === 'forward') player.seek(player.time() + 5);
+  if (command === 'rate') { rateIndex = (rateIndex + 1) % RATES.length; player.rate(RATES[rateIndex]); }
+  return renderPlayerBar();
+}
+
+function renderPlayerBar() {
+  for (const button of document.querySelectorAll('[data-video]')) button.disabled = !player && button.dataset.video !== 'pick';
+  $('play').textContent = player?.isPlaying() ? '멈춤' : '재생';
+  $('rate').textContent = `${RATES[rateIndex]}배속`;
+}
+
+/* ========== 7. 화면 그리기 ========== */
+function renderRecord() {
+  const us = sumRows(QUARTERS.map((name) => teamTotal(draft.quarters[name])));
+  const opp = tally(allEvents(), OPP);
+  const [, month, day] = draft.date.split('-').map(Number);
+  $('record-title').textContent = `${month}월 ${day}일 ${draft.opp}전`;
+  $('opp-name').textContent = draft.opp;
+  $('score').textContent = `${us.PTS}:${opp.PTS}`;
+  $('quarter-tabs').innerHTML = QUARTERS.map((name) => `<button data-quarter="${name}" aria-pressed="${name === quarterName}">${quarterLabel(name)}</button>`).join('');
+
+  const needLineup = !quarter().court.length;
+  $('lineup').hidden = !needLineup;
+  $('pads').hidden = needLineup;
+  if (needLineup) renderLineup();
+  else { renderPeople(); renderPrompt(); }
+  renderLog();
+}
+
+let picked = [];
+function renderLineup() {
+  $('lineup-title').textContent = `${quarterLabel(quarterName)} 선발 ${ON_COURT}명`;
+  $('lineup-chips').innerHTML = draft.roster
+    .map(({ name, no }) => `<button data-name="${escapeHtml(name)}" aria-pressed="${picked.includes(name)}">${escapeHtml(no)} ${escapeHtml(name)}</button>`)
+    .join('');
+  $('lineup-done').textContent = `${picked.length}명으로 시작`;
+  $('lineup-done').disabled = !picked.length || picked.length > ON_COURT;
+}
+
+// 질문이 떠 있으면 같은 자리의 선수 버튼이 답이 된다
+function renderPeople() {
+  const events = allEvents();
+  const canAnswer = (who) => !prompt || prompt.options.some((option) => option.who === who);
+  const button = (who, key, title, detail, className = '') => `<button data-who="${escapeHtml(who)}" class="${className}" aria-pressed="${selected === who}" ${canAnswer(who) ? '' : 'disabled'}>
+    <b>${escapeHtml(title)}</b><small><kbd>${key} · </kbd>${detail}</small></button>`;
+  const mine = quarter().court.map((name, index) => {
+    const row = tally(events, name);
+    return button(name, index + 1, `${numberOf(name)} ${name}`, `${row.PTS}점 파울 ${row.PF}`);
+  });
+  $('people').innerHTML = mine.join('') + button(OPP, 0, draft.opp, '상대', 'opp');
+}
+
+function renderPrompt() {
+  $('actions').hidden = Boolean(prompt);
+  $('skip').hidden = !prompt;
+  $('ask').classList.toggle('is-asking', Boolean(prompt));
+  if (!prompt) return;
+  $('ask').textContent = prompt.title;
+  $('skip').innerHTML = `${prompt.none} <kbd>Enter</kbd>`;
+}
+
+function renderLog() {
+  const { events } = quarter();
+  $('log-count').textContent = `${quarterLabel(quarterName)} ${events.length}개`;
+  $('log').innerHTML = events
+    .map((event, index) => `<li>
+      <button class="time" data-seek="${index}" aria-label="이 장면 보기" ${event.time == null ? 'disabled' : ''}>${clock(event.time) || '–'}</button>
+      <span>${escapeHtml(describe(event))}</span>
+      <button data-remove="${index}" aria-label="${escapeHtml(describe(event))} 지우기">×</button></li>`)
+    .reverse()
+    .join('') || '<li style="display:block;padding:12px 0" class="note">선수를 누르고 기록을 누르면 여기에 쌓임. 시간을 누르면 그 장면으로 감.</li>';
+}
+
+/* ========== 8. 창 ========== */
+// 안쪽 HTML을 띄우고, 확인을 누르면 onOk를 부른다
+function openDialog(html, onOk) {
+  $('dialog-body').innerHTML = html;
+  $('dialog-body').onsubmit = (event) => {
+    if (event.submitter?.value === 'cancel') return;
+    event.preventDefault();
+    onOk(event);
+  };
+  $('dialog').showModal();
+}
+const closeDialog = () => $('dialog').close();
+// 창을 닫은 뒤 Enter나 Space가 창을 연 버튼을 다시 누르지 않게
+$('dialog').addEventListener('close', () => document.activeElement?.blur());
+const CANCEL = '<button value="cancel" formnovalidate>닫기</button>';
+
+function openVideoDialog() {
+  const video = videoFor(quarterName);
+  openDialog(`<h2>${quarterLabel(quarterName)} 영상</h2>
+    <label class="field">유튜브 링크<input id="video-url" inputmode="url" placeholder="https://youtu.be/..." value="${video?.kind === 'youtube' ? `https://youtu.be/${escapeHtml(video.id)}` : ''}"></label>
+    <p class="note">유튜브는 "일부 공개"여야 재생됨. "비공개"는 안 됨.</p>
+    <label class="field">또는 영상 파일<input id="video-file" type="file" accept="video/*"></label>
+    <p class="note">파일은 이 기기에서만 열고 어디에도 올리지 않음. 다음 쿼터도 같은 영상을 이어 씀.</p>
+    <p id="video-error" class="note warn" role="status"></p>
+    <div class="row"><button class="primary">이 영상 쓰기</button>${CANCEL}</div>`, () => {
+    const file = $('video-file').files[0];
+    const id = youtubeId($('video-url').value);
+    if (!file && !id) { $('video-error').textContent = '유튜브 링크가 맞는지 확인하거나 파일을 고르기.'; return; }
+    if (file) {
+      if (fileUrls[file.name]) URL.revokeObjectURL(fileUrls[file.name]);
+      fileUrls[file.name] = URL.createObjectURL(file);
+    }
+    quarter().video = file ? { kind: 'file', id: file.name } : { kind: 'youtube', id };
+    keep();
+    closeDialog();
+    showVideo();
+  });
+}
+
+function openSwapDialog() {
+  const { court } = quarter();
+  const bench = draft.roster.filter((p) => !court.includes(p.name));
+  const options = (names) => names.map((name) => `<option>${escapeHtml(name)}</option>`).join('');
+  openDialog(`<h2>선수 교체</h2>
+    <div class="fields">
+      <label>나가는 선수<select id="swap-out">${options(court)}${court.length < ON_COURT ? '<option value="">(빈 자리)</option>' : ''}</select></label>
+      <label>들어오는 선수<select id="swap-in">${options(bench.map((p) => p.name))}</select></label>
+      <label>남은 시간(분)<input id="swap-left" type="number" min="0" max="${draft.minutes}" step="0.1" value="${draft.minutes / 2}" required></label>
+    </div>
+    <p class="note">남은 시간만큼 출전 시간을 나눔. 3분 30초면 3.5. 선발을 잘못 골랐으면 ${draft.minutes}을 넣기.</p>
+    <div class="row"><button class="primary" ${bench.length ? '' : 'disabled'}>교체</button>${CANCEL}</div>`, () => {
+    const [out, into, left] = [$('swap-out').value, $('swap-in').value, Number($('swap-left').value)];
+    const q = quarter();
+    if (out) {
+      q.court = q.court.map((name) => (name === out ? into : name));
+      q.minutes[out] = round(Math.max(0, (q.minutes[out] || 0) - left));
+      if (!q.minutes[out]) delete q.minutes[out]; // 선발을 잘못 골라 바로 바꾼 경우
+    } else q.court.push(into);
+    q.minutes[into] = round((q.minutes[into] || 0) + left);
+    selected = null;
+    prompt = null;
+    keep();
+    closeDialog();
+    renderRecord();
+    say(out ? `${out} 나가고 ${into} 들어옴` : `${into} 들어옴`);
+  });
+}
+
+function openAddPlayerDialog() {
+  openDialog(`<h2>선수 추가</h2>
+    <div class="fields"><label>이름<input id="add-name" maxlength="20" required></label><label>등번호<input id="add-no" type="number" min="0" max="99"></label></div>
+    <p id="add-error" class="note warn" role="status"></p>
+    <div class="row"><button class="primary">추가</button>${CANCEL}</div>`, () => {
+    const name = $('add-name').value.trim();
+    if (!name) return;
+    if (draft.roster.some((p) => p.name === name)) { $('add-error').textContent = '이미 있는 이름.'; return; }
+    draft.roster.push({ name, no: $('add-no').value === '' ? '' : Number($('add-no').value) });
+    if (picked.length < ON_COURT) picked.push(name);
+    keep();
+    closeDialog();
+    renderRecord();
+  });
+}
+
+const problemItems = (name) => findProblems(name).map((text) => `<li>${text}</li>`).join('');
+
+function openFinishDialog() {
+  const names = usedQuarters();
+  if (!names.length) { say('저장할 기록이 없음', true); return; }
+  const sections = names.map((name) => {
+    const q = draft.quarters[name];
+    return `<section class="stack">
+      <div class="row spread"><h3>${quarterLabel(name)}</h3><b>${teamTotal(q).PTS}:${tally(q.events, OPP).PTS}</b></div>
+      <ul class="checks warn note" data-problems="${name}">${problemItems(name)}</ul>
+      <div class="minutes">${namesIn(q).map((player) => `<label class="note">${escapeHtml(player)}<input type="number" min="0" max="${draft.minutes}" step="0.1" data-minutes="${name}" data-name="${escapeHtml(player)}" value="${q.minutes[player] ?? 0}" aria-label="${escapeHtml(player)} 출전 시간(분)"></label>`).join('')}</div>
+    </section>`;
+  });
+  openDialog(`<h2>저장 전 확인</h2>
+    <p class="note">쿼터 점수가 영상 점수판과 같은지 보기. 이름 옆 숫자는 출전 시간(분).</p>
+    ${sections.join('')}
+    <label class="field">비밀번호<input id="save-password" type="password" autocomplete="current-password" value="${escapeHtml(password)}" required></label>
+    <p id="save-status" class="note" role="status">${draft.fileId ? '전에 저장한 경기 파일을 이 내용으로 바꿈.' : '새 경기 파일을 만들고 LIST에 한 줄 추가함.'}</p>
+    <div class="row"><button id="save" class="primary">시트에 저장</button>${CANCEL}</div>`, save);
+}
+
+$('dialog-body').addEventListener('change', (event) => {
+  const { minutes, name } = event.target.dataset;
+  if (!minutes) return;
+  draft.quarters[minutes].minutes[name] = round(Number(event.target.value) || 0);
+  document.querySelector(`[data-problems="${minutes}"]`).innerHTML = problemItems(minutes);
+  keep();
+});
+
+/* ========== 9. 서버 ========== */
+async function send(options, params = '') {
+  let response;
+  try { response = await fetch(API_URL + params, { signal: AbortSignal.timeout(90000), ...options }); }
+  catch (error) { throw new Error(error.name === 'TimeoutError' ? '서버 응답이 너무 늦음. 다시 저장해도 파일이 두 개 생기지 않음.' : '서버에 연결할 수 없음. 인터넷 연결을 확인하기.'); }
+  const data = await response.json().catch(() => { throw new Error('서버 응답을 읽을 수 없음. Code.gs를 새 버전으로 배포했는지 확인하기.'); });
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+
+function payload() {
+  const quarters = {};
+  const log = [];
+  for (const name of usedQuarters()) {
+    const q = draft.quarters[name];
+    quarters[name] = {
+      players: namesIn(q).map((player) => ({ name: player, MIN: q.minutes[player] || 0, ...tally(q.events, player) })),
+      opp: { MIN: draft.minutes, ...tally(q.events, OPP) },
+    };
+    for (const event of q.events) for (const { who, id } of event.acts) log.push([name, clock(event.time), nameOf(who), ACTION[id].label, event.video]);
+  }
+  return { action: 'save', password, draftId: draft.id, date: draft.date, opp: draft.opp, roster: draft.roster, quarters, log };
+}
+
+async function save() {
+  password = $('save-password').value;
+  const status = $('save-status');
+  $('save').disabled = true;
+  status.className = 'note';
+  status.textContent = '저장하는 중. 10초 넘게 걸릴 수 있음.';
+  try {
+    const result = await send({ method: 'POST', body: JSON.stringify(payload()) }); // 글자로 보내야 Apps Script가 받는다
+    draft.fileId = result.fileId;
+    isLinked = true;
+    keep();
+    const link = `index.html#${result.date}-${result.no}`;
+    openSaved(result, link);
+  } catch (error) {
+    status.className = 'note warn';
+    status.textContent = `저장 안 됨. ${error.message}`;
+    $('save').disabled = false;
+  }
+}
+
+function openSaved(result, link) {
+  closeDialog();
+  openDialog(`<h2>저장됨</h2><p>구글 드라이브에 "${escapeHtml(result.name)}" 파일로 저장함.</p>
+    <p class="note">틀린 게 있으면 여기서 고치고 다시 저장하기. 같은 파일이 바뀜. 시트에서 직접 고친 뒤 다시 저장하면 그 내용은 덮어씀.</p>
+    <div class="row"><a href="${escapeHtml(link)}">기록지에서 보기</a><a href="${escapeHtml(result.url)}" target="_blank" rel="noopener">시트 열기</a></div>${CANCEL}`, closeDialog);
+}
+
+/* ========== 10. 다른 기기와 이어 하기 ========== */
+const post = (action, data = {}, options = {}) => send({ method: 'POST', body: JSON.stringify({ action, password, ...data }), ...options });
+
+function showSync(text) { $('sync').textContent = text; }
+
+function scheduleSync(delay = SYNC_DELAY_MS) {
+  clearTimeout(syncTimer);
+  if (!isLinked) { showSync('이 기기에만 저장 중'); return; }
+  hasConflict = false; // 고르지 않고 창을 닫았으면 다시 묻는다
+  showSync('저장 대기');
+  syncTimer = setTimeout(sync, delay);
+}
+
+// options.keepalive는 화면을 닫는 순간에도 보내기 위한 것
+async function sync(options = {}) {
+  clearTimeout(syncTimer);
+  await syncing;
+  if (!isLinked || !draft?.isDirty || hasConflict) return;
+  syncing = pushDraft(options);
+  await syncing;
+  syncing = null;
+}
+
+async function pushDraft(options) {
+  const target = draft;
+  const sentAt = target.updated;
+  const { rev = 0, ...content } = target;
+  delete content.isDirty;
+  try {
+    const result = await post('putDraft', { draft: content, baseRev: rev }, options);
+    if (result.conflict) {
+      if (draft === target) { hasConflict = true; showSync('다른 기기와 다름'); openConflictDialog(result); }
+      return;
+    }
+    target.rev = result.rev;
+    target.isDirty = target.updated !== sentAt; // 보내는 사이에 더 눌렀으면 다시 보낸다
+    writeDrafts({ ...readDrafts(), [target.id]: target });
+    if (draft !== target) return;
+    if (target.isDirty) scheduleSync();
+    else showSync(`다른 기기에서도 이어짐 (${new Date().toTimeString().slice(0, 5)})`);
+  } catch {
+    showSync('이 기기에만 저장됨. 연결되면 다시 보냄');
+    if (draft === target) syncTimer = setTimeout(sync, 30000);
+  }
+}
+
+function openConflictDialog({ rev, updated }) {
+  const when = new Date(updated).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  openDialog(`<h2>다른 기기에서 고친 기록이 있음</h2>
+    <p>${when}에 다른 기기에서 고침. 어느 쪽을 쓸지 고르기. 고르지 않은 쪽 내용은 사라짐.</p>
+    <div class="row"><button value="theirs" class="primary">다른 기기 기록 쓰기</button><button value="mine">이 기기 기록 쓰기</button></div>`, async (event) => {
+    const useMine = event.submitter?.value === 'mine';
+    closeDialog();
+    hasConflict = false;
+    if (useMine) { draft.rev = rev; sync(); return; }
+    draft.isDirty = false;
+    await refreshFromServer();
+  });
+}
+
+// 서버 쪽이 더 새것이면 바꿔 끼운다
+async function refreshFromServer() {
+  if (!isLinked || !draft || draft.isDirty || syncing) return;
+  const current = draft;
+  try {
+    const { rev, draft: remote } = await post('loadDraft', { id: current.id });
+    if (draft !== current || current.isDirty || !remote || rev <= (current.rev || 0)) return;
+    openDraft({ ...remote, rev, isDirty: false });
+    storeLocal();
+    say('다른 기기에서 하던 기록을 불러옴');
+  } catch { /* 연결이 안 되면 이 기기 기록으로 계속한다 */ }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if ($('record').hidden) return;
+  if (document.hidden) sync({ keepalive: JSON.stringify(draft).length < 20000 }); // keepalive는 큰 내용을 못 보낸다
+  else refreshFromServer();
+});
+
+async function link(value, remember) {
+  password = value;
+  await post('check');
+  isLinked = true;
+  try { (remember ? localStorage : sessionStorage).setItem(PASSWORD_KEY, value); } catch { /* 기억만 못 한다 */ }
+}
+
+function unlink() {
+  isLinked = false;
+  password = '';
+  for (const store of [localStorage, sessionStorage]) try { store.removeItem(PASSWORD_KEY); } catch { /* 없음 */ }
+  renderSetup();
+}
+
+function rememberedPassword() {
+  try { return sessionStorage.getItem(PASSWORD_KEY) || localStorage.getItem(PASSWORD_KEY) || ''; } catch { return ''; }
+}
+
+/* ========== 11. 시작 화면 ========== */
+async function renderSetup() {
+  $('setup').hidden = false;
+  $('record').hidden = true;
+  $('link-form').hidden = isLinked;
+  $('linked').hidden = !isLinked;
+  renderDrafts([]);
+  if (!isLinked) return;
+  $('drafts-status').textContent = '다른 기기 기록을 찾는 중';
+  try {
+    renderDrafts((await post('drafts')).drafts);
+    $('drafts-status').textContent = '';
+  } catch (error) { $('drafts-status').textContent = `다른 기기 기록을 못 불러옴. ${error.message}`; }
+}
+
+// 이 기기 기록과 다른 기기 기록을 번호로 합친다
+function renderDrafts(remotes) {
+  const locals = readDrafts();
+  const all = { ...Object.fromEntries(remotes.map((d) => [d.id, d])) };
+  for (const d of Object.values(locals)) if (!all[d.id] || d.updated >= all[d.id].updated) all[d.id] = { ...d, isSaved: Boolean(d.fileId) };
+  const drafts = Object.values(all).sort((a, b) => b.updated - a.updated);
+  $('drafts-title').hidden = !drafts.length;
+  $('drafts').innerHTML = drafts
+    .map((d) => `<div class="draft"><span><b>${escapeHtml(d.date)} ${escapeHtml(d.opp)}</b><br><span class="note">${d.isSaved ? '경기 파일로 저장함' : '아직 저장 안 함'}${locals[d.id] ? '' : ', 다른 기기에서 하던 것'}</span></span>
+      <button data-resume="${escapeHtml(d.id)}" class="primary">열기</button><button data-delete="${escapeHtml(d.id)}">삭제</button></div>`)
+    .join('');
+}
+
+async function resumeDraft(id) {
+  const local = readDrafts()[id];
+  let remote = null;
+  if (isLinked) {
+    $('drafts-status').textContent = '불러오는 중';
+    try { remote = await post('loadDraft', { id }); } catch (error) {
+      if (!local) { $('drafts-status').textContent = `못 불러옴. ${error.message}`; return; }
+    }
+    $('drafts-status').textContent = '';
+  }
+  const isRemoteNewer = remote?.draft && remote.rev > (local?.rev || 0);
+  if (isRemoteNewer && !local?.isDirty) {
+    openDraft({ ...remote.draft, rev: remote.rev, isDirty: false });
+    storeLocal();
+  } else if (local) {
+    openDraft(local);
+    local.isDirty ??= true; // 예전에 만든 기록도 한 번은 보낸다
+    sync(); // 양쪽 다 고쳤으면 여기서 어느 쪽을 쓸지 묻는다
+  } else $('drafts-status').textContent = '이미 지워진 기록.';
+}
+
+function openDraft(value) {
+  draft = value;
+  hasConflict = false;
+  if (isLinked) showSync(draft.isDirty ? '저장 대기' : '다른 기기에서도 이어짐');
+  else showSync('이 기기에만 저장 중');
+  quarterName = draft.lastQuarter || '1Q';
+  enterQuarter(quarterName);
+  $('setup').hidden = true;
+  $('record').hidden = false;
+  scrollTo(0, 0);
+}
+
+function enterQuarter(name) {
+  quarterName = name;
+  selected = null;
+  prompt = null;
+  picked = [];
+  say('선수를 누르고 기록을 누르기');
+  renderRecord();
+  showVideo();
+}
+
+async function createDraft(event) {
+  event.preventDefault();
+  const opp = $('new-opp').value.trim();
+  if (!opp) { $('new-opp').value = ''; $('new-opp').reportValidity(); return; } // 띄어쓰기만 넣은 경우
+  $('setup-status').className = 'note';
+  $('setup-status').textContent = '선수 명단 불러오는 중';
+  let roster = [];
+  try { roster = (await send({}, '?action=roster')).roster || []; }
+  catch (error) {
+    $('setup-status').className = 'note warn';
+    $('setup-status').textContent = `선수 명단을 못 불러옴. ${error.message}`;
+    return;
+  }
+  $('setup-status').textContent = '';
+  openDraft({
+    id: crypto.randomUUID ? crypto.randomUUID() : `draft-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+    date: $('new-date').value, opp, minutes: Number($('new-minutes').value), roster,
+    quarters: Object.fromEntries(QUARTERS.map((name) => [name, { court: [], minutes: {}, video: null, events: [] }])),
+  });
+  keep();
+}
+
+/* ========== 12. 버튼과 키보드 연결 ========== */
+function onButton(id, handler) {
+  $(id).addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (button && !button.disabled) handler(button);
+  });
+}
+
+const now = new Date();
+$('new-date').value = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+$('new-form').addEventListener('submit', createDraft);
+onButton('drafts', async (button) => {
+  if (button.dataset.resume) { resumeDraft(button.dataset.resume); return; }
+  if (button.textContent === '삭제') { button.textContent = '진짜 삭제'; return; } // 한 번 더 눌러야 지운다
+  const id = button.dataset.delete;
+  button.disabled = true;
+  if (isLinked) {
+    try { await post('deleteDraft', { id }); } catch (error) { $('drafts-status').textContent = `못 지움. ${error.message}`; button.disabled = false; return; }
+  }
+  const drafts = readDrafts();
+  delete drafts[id];
+  writeDrafts(drafts);
+  renderSetup();
+});
+$('link-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('link-status').className = 'note';
+  $('link-status').textContent = '확인하는 중';
+  try {
+    await link($('link-password').value, $('link-remember').checked);
+    $('link-status').textContent = '';
+    $('link-password').value = '';
+    renderSetup();
+  } catch (error) {
+    password = '';
+    $('link-status').className = 'note warn';
+    $('link-status').textContent = `연결 안 됨. ${error.message}`;
+  }
+});
+$('unlink').addEventListener('click', unlink);
+
+onButton('quarter-tabs', (button) => enterQuarter(button.dataset.quarter));
+onButton('lineup-chips', (button) => {
+  const { name } = button.dataset;
+  if (picked.includes(name)) picked = picked.filter((other) => other !== name);
+  else if (picked.length < ON_COURT) picked.push(name);
+  renderLineup();
+});
+$('lineup-done').addEventListener('click', () => {
+  quarter().court = [...picked];
+  quarter().minutes = Object.fromEntries(picked.map((name) => [name, draft.minutes]));
+  keep();
+  renderRecord();
+});
+$('lineup-add').addEventListener('click', openAddPlayerDialog);
+onButton('people', (button) => pressPerson(button.dataset.who));
+onButton('actions', ({ id, dataset }) => {
+  if (id === 'undo') removeEvent(quarter().events.length - 1);
+  else if (id === 'swap') openSwapDialog();
+  else pressAction(dataset.action);
+});
+$('skip').addEventListener('click', () => answerPrompt(null));
+onButton('log', (button) => {
+  const { seek, remove } = button.dataset;
+  if (remove) removeEvent(Number(remove));
+  else player?.seek(quarter().events[seek].time - 3); // 장면 3초 전부터
+});
+document.querySelector('.player-bar').addEventListener('click', (event) => {
+  const button = event.target.closest('button');
+  if (button) { videoCommand(button.dataset.video); button.blur(); }
+});
+$('leave').addEventListener('click', async () => {
+  showSync('저장하는 중');
+  await sync();
+  draft = null;
+  player?.destroy();
+  player = null;
+  shownVideo = '';
+  renderSetup();
+});
+$('finish').addEventListener('click', openFinishDialog);
+
+$('actions').innerHTML = ACTIONS.map(({ id, key, label, made }) => `<button data-action="${id}" class="${made ? 'made' : ''}">${label}<kbd>${key}</kbd></button>`).join('')
+  + '<button id="swap">선수 교체</button><button id="undo" class="undo">되돌리기<kbd>Backspace</kbd></button>';
+
+// 한글 입력 상태에서도 되도록 글자가 아니라 키 자리(code)로 받는다
+document.addEventListener('keydown', (event) => {
+  if ($('record').hidden || $('dialog').open || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.target.closest('input, select')) return;
+  // Tab으로 버튼을 옮겨 다니는 사람은 Enter와 Space가 원래대로 동작해야 한다
+  const onButtonFocus = event.target.matches('button:focus-visible') && (!prompt || event.target.closest('#people, #skip'));
+  if (['Enter', 'Space'].includes(event.code) && onButtonFocus) return;
+  const digit = event.code.match(/^(?:Digit|Numpad)(\d)$/)?.[1];
+  const video = { Space: 'toggle', ArrowLeft: 'back', ArrowRight: 'forward' }[event.code];
+  const canRecord = !$('pads').hidden;
+  let handled = true;
+  if (video) videoCommand(video);
+  else if (!canRecord) handled = false;
+  else if (event.code === 'Backspace') { if (!event.repeat) removeEvent(quarter().events.length - 1); }
+  else if (prompt) {
+    if (event.code === 'Enter' || event.code === 'Escape') answerPrompt(null);
+    else {
+      const option = prompt.options.find((item) => item.key === digit);
+      if (option) answerPrompt(option);
+    }
+  } else if (digit) {
+    const who = digit === '0' ? OPP : quarter().court[digit - 1];
+    if (who) pressPerson(who);
+  } else {
+    const action = ACTIONS.find((item) => event.code === `Key${item.key}`);
+    if (action && !event.repeat) pressAction(action.id);
+    else handled = false;
+  }
+  if (handled) event.preventDefault();
+});
+
+const remembered = rememberedPassword();
+if (remembered) {
+  password = remembered;
+  isLinked = true;
+}
+renderSetup();
+</script>
+</body>
+</html>
